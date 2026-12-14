@@ -90,6 +90,37 @@ namespace MinMax.Infrastructure.Migrations
                     b.ToTable("exercises", (string)null);
                 });
 
+            modelBuilder.Entity("MinMax.Infrastructure.Entities.ExerciseMuscle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Activation")
+                        .HasPrecision(4, 3)
+                        .HasColumnType("numeric(4,3)");
+
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MuscleGroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MuscleGroupId");
+
+                    b.HasIndex("ExerciseId", "MuscleGroupId")
+                        .IsUnique();
+
+                    b.ToTable("exercise_muscles", (string)null);
+                });
+
             modelBuilder.Entity("MinMax.Infrastructure.Entities.Invite", b =>
                 {
                     b.Property<Guid>("Id")
@@ -133,6 +164,229 @@ namespace MinMax.Infrastructure.Migrations
                     b.HasIndex("RedeemedByUserId");
 
                     b.ToTable("invites", (string)null);
+                });
+
+            modelBuilder.Entity("MinMax.Infrastructure.Entities.MuscleGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BodyView")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("CoarseBucket")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.HasIndex("SortOrder");
+
+                    b.ToTable("muscle_groups", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000001"),
+                            BodyView = "front",
+                            CoarseBucket = "Chest",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Chest",
+                            Slug = "chest",
+                            SortOrder = 10
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000002"),
+                            BodyView = "front",
+                            CoarseBucket = "Shoulders",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Front delts",
+                            Slug = "front-delts",
+                            SortOrder = 20
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000003"),
+                            BodyView = "both",
+                            CoarseBucket = "Shoulders",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Side delts",
+                            Slug = "side-delts",
+                            SortOrder = 30
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000004"),
+                            BodyView = "back",
+                            CoarseBucket = "Shoulders",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Rear delts",
+                            Slug = "rear-delts",
+                            SortOrder = 40
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000005"),
+                            BodyView = "front",
+                            CoarseBucket = "Arms",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Biceps",
+                            Slug = "biceps",
+                            SortOrder = 50
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000006"),
+                            BodyView = "back",
+                            CoarseBucket = "Arms",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Triceps",
+                            Slug = "triceps",
+                            SortOrder = 60
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000007"),
+                            BodyView = "both",
+                            CoarseBucket = "Arms",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Forearms",
+                            Slug = "forearms",
+                            SortOrder = 70
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000008"),
+                            BodyView = "front",
+                            CoarseBucket = "Core",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Abs",
+                            Slug = "abs",
+                            SortOrder = 80
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000009"),
+                            BodyView = "front",
+                            CoarseBucket = "Core",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Obliques",
+                            Slug = "obliques",
+                            SortOrder = 90
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-00000000000a"),
+                            BodyView = "back",
+                            CoarseBucket = "Back",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Traps",
+                            Slug = "traps",
+                            SortOrder = 100
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-00000000000b"),
+                            BodyView = "back",
+                            CoarseBucket = "Back",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Lats",
+                            Slug = "lats",
+                            SortOrder = 110
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-00000000000c"),
+                            BodyView = "back",
+                            CoarseBucket = "Back",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Upper back",
+                            Slug = "upper-back",
+                            SortOrder = 120
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-00000000000d"),
+                            BodyView = "back",
+                            CoarseBucket = "Back",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Lower back",
+                            Slug = "lower-back",
+                            SortOrder = 130
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-00000000000e"),
+                            BodyView = "back",
+                            CoarseBucket = "Legs",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Glutes",
+                            Slug = "glutes",
+                            SortOrder = 140
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-00000000000f"),
+                            BodyView = "front",
+                            CoarseBucket = "Legs",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Quads",
+                            Slug = "quads",
+                            SortOrder = 150
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000010"),
+                            BodyView = "back",
+                            CoarseBucket = "Legs",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Hamstrings",
+                            Slug = "hamstrings",
+                            SortOrder = 160
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000011"),
+                            BodyView = "both",
+                            CoarseBucket = "Legs",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Calves",
+                            Slug = "calves",
+                            SortOrder = 170
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-4000-8000-000000000012"),
+                            BodyView = "front",
+                            CoarseBucket = "Legs",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Name = "Hip flexors",
+                            Slug = "hip-flexors",
+                            SortOrder = 180
+                        });
                 });
 
             modelBuilder.Entity("MinMax.Infrastructure.Entities.Regimen", b =>
@@ -374,6 +628,25 @@ namespace MinMax.Infrastructure.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("MinMax.Infrastructure.Entities.ExerciseMuscle", b =>
+                {
+                    b.HasOne("MinMax.Infrastructure.Entities.Exercise", "Exercise")
+                        .WithMany("ExerciseMuscles")
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MinMax.Infrastructure.Entities.MuscleGroup", "MuscleGroup")
+                        .WithMany("ExerciseMuscles")
+                        .HasForeignKey("MuscleGroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Exercise");
+
+                    b.Navigation("MuscleGroup");
+                });
+
             modelBuilder.Entity("MinMax.Infrastructure.Entities.Invite", b =>
                 {
                     b.HasOne("MinMax.Infrastructure.Entities.User", "CreatedByUser")
@@ -466,9 +739,16 @@ namespace MinMax.Infrastructure.Migrations
 
             modelBuilder.Entity("MinMax.Infrastructure.Entities.Exercise", b =>
                 {
+                    b.Navigation("ExerciseMuscles");
+
                     b.Navigation("RegimenExercises");
 
                     b.Navigation("SessionSets");
+                });
+
+            modelBuilder.Entity("MinMax.Infrastructure.Entities.MuscleGroup", b =>
+                {
+                    b.Navigation("ExerciseMuscles");
                 });
 
             modelBuilder.Entity("MinMax.Infrastructure.Entities.Regimen", b =>

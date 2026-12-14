@@ -95,6 +95,7 @@ app.Use(async (context, next) =>
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/preferences", () => Results.Ok(new { weightUnit = MinMax.Application.Preferences.DefaultWeightUnit }));
 ExerciseEndpoints.Map(app);
+MuscleGroupEndpoints.Map(app);
 RegimenEndpoints.Map(app);
 SessionEndpoints.Map(app);
 ProgressEndpoints.Map(app);

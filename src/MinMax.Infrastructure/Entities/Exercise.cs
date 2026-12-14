@@ -19,4 +19,6 @@ public sealed class Exercise
     public ICollection<RegimenExercise> RegimenExercises { get; set; } = new List<RegimenExercise>();
 
     public ICollection<SessionSet> SessionSets { get; set; } = new List<SessionSet>();
+
+    public ICollection<ExerciseMuscle> ExerciseMuscles { get; set; } = new List<ExerciseMuscle>();
 }
