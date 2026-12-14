@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using MinMax.Application;
 using MinMax.Web;
 using MinMax.Web.Services;
 
@@ -21,8 +22,8 @@ builder.Services.AddScoped<ChartService>();
 builder.Services.AddHttpClient<ApiClient>((sp, client) =>
 {
     var config = sp.GetRequiredService<IConfiguration>();
-    var baseUrl = config["Api:BaseUrl"] ?? "http://localhost:5080/";
-    client.BaseAddress = new Uri(baseUrl);
+    var configured = config["Api:BaseUrl"] ?? "http://localhost:5080/";
+    client.BaseAddress = new Uri(ApiBaseUrlResolver.Resolve(configured, builder.HostEnvironment.BaseAddress));
 }).AddHttpMessageHandler<ApiAuthorizationMessageHandler>();
 
 await builder.Build().RunAsync();
