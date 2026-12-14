@@ -43,12 +43,14 @@ API (`src/MinMax.Service/appsettings.json`):
 
 Web (`src/MinMax.Web/wwwroot/appsettings.json`):
 
-- `Api:BaseUrl` — `http://localhost:5080/` (on a phone, change this to the PC’s LAN/Tailscale URL, trailing slash required)
+- `Api:BaseUrl` — `http://localhost:5080/` (trailing slash required). Desktop keeps localhost; when you open the UI from a phone via LAN/Tailscale hostname, the WASM host **rewrites** the API host to match the page so you usually do not need a rebuild.
 - `Api:Key` — same value as `Service:ApiKey`
+
+API CORS (`Service:Cors:AllowedOrigins`): empty = allow any origin (default for home use with Bearer tokens). Set an explicit origin list if you want to lock it down.
 
 ## Run locally (Phase 1 + Phase 2)
 
-Terminal 1 — API (migrates on startup):
+Terminal 1 — API (migrates on startup; binds **0.0.0.0:5080** for LAN + loopback):
 
 ```powershell
 cd C:\Dev\SpotHub; docker compose up -d
@@ -56,15 +58,23 @@ cd C:\Dev\MinMax
 dotnet run --project src/MinMax.Service
 ```
 
-Terminal 2 — Blazor PWA (designer + runner):
+Terminal 2 — Blazor PWA (designer + runner; binds **0.0.0.0:5081**):
 
 ```powershell
 cd C:\Dev\MinMax
 dotnet run --project src/MinMax.Web
 ```
 
+Or one helper (starts both):
+
+```powershell
+cd C:\Dev\MinMax
+.\scripts\run-home.ps1
+```
+
 - API: http://localhost:5080 (Swagger in Development; `/health` is open)
 - UI: http://localhost:5081 → **Workout**, **History**, **Progress**, **Settings**, **Invites**
+- Phone (same Wi‑Fi or Tailscale): see **Home phone access** below
 
 Auth header for API calls (shared household key — still the default local Luke path):
 
@@ -81,14 +91,50 @@ Authorization: Bearer minmax-dev-key-change-me
 5. Settings → rest-end cue (vibrate / sound / both / silent).
 6. Finish → History shows the session.
 
+### Home phone access (LAN / Tailscale — no paid hosting)
+
+Run API + Web on the home PC as usual. Both listen on **all interfaces** (`0.0.0.0`) as well as loopback.
+
+1. Print URLs for this PC:
+
+```powershell
+.\scripts\show-home-urls.ps1
+```
+
+2. First time on Windows, allow inbound TCP (elevated):
+
+```powershell
+.\scripts\allow-lan-firewall.ps1
+```
+
+3. On the phone browser, open the **Web** URL (not the API):
+
+| Path | Example |
+| --- | --- |
+| Same Wi‑Fi (LAN) | `http://<pc-lan-ip>:5081` |
+| Tailscale | `http://<tailscale-ip>:5081` |
+| Desktop | `http://127.0.0.1:5081` |
+
+API is on the same host at port **5080**. Opening the UI from a non-localhost host auto-points `Api:BaseUrl` at that host’s `:5080`.
+
+**Tailscale (recommended off-home):** install Tailscale on the PC and phone, `tailscale up`, then use the Tailscale IPv4 from `show-home-urls.ps1`. Free personal plan is enough — no cloud app host required.
+
+**Secure context / PWA:** Android Chrome treats `http://localhost` as secure; plain `http://192.168…` is **not** a secure context, so Wake Lock / install prompts may be limited on LAN HTTP. Tailscale MagicDNS HTTPS or a local TLS terminator improves that; for logging sets over HTTP on home Wi‑Fi the app still works.
+
 ### Android Add to Home Screen
 
-1. Open the UI in **Android Chrome** (localhost via `adb reverse`, LAN IP, or Tailscale/Cloudflare Tunnel — Chrome requires a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts) except `localhost`).
-2. Point `Api:BaseUrl` at an address the phone can reach, then rebuild/reload the WASM host.
+1. Open the UI in **Android Chrome** via LAN, Tailscale, or `adb reverse` to localhost ([secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts) rules apply for install / Wake Lock).
+2. Prefer Tailscale or localhost reverse so `Api:BaseUrl` rewrite + PWA features both work; LAN HTTP is fine for basic runner testing.
 3. Chrome menu → **Install app** / **Add to Home screen**. Home also shows an **Install app** button when `beforeinstallprompt` fires.
-4. Manifest: `wwwroot/manifest.webmanifest` (any + maskable 192/512 icons). Service worker: registered from `index.html`; published builds use offline caching via `service-worker.published.js`.
+4. Manifest: `wwwroot/manifest.webmanifest` (any + maskable 192/512 icons). Service worker: registered from `index.html`; published builds cache the Blazor shell via `service-worker.published.js`.
 
-Published static host (optional):
+### Offline (static shell only)
+
+- **Cached:** Blazor WASM framework, CSS/JS/icons/manifest, app shell (`index.html`). Dev SW uses network-first with cache fallback; published SW precaches the asset manifest.
+- **Not offline:** API calls (start/log/finish session, regimens, history, settings). Without the home PC API reachable, the shell may open but data actions fail. There is **no** offline write queue yet — keep the phone on LAN/Tailscale while working out.
+- Optional later: small queue/retry for set logs; not implemented here.
+
+Published static host (optional, still needs the API somewhere reachable):
 
 ```powershell
 dotnet publish src/MinMax.Web -c Release -o artifacts/web
@@ -149,7 +195,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `dotnet restore` / `build` / `t
 | Brightness API | **None** (blank overlay only) | **None** |
 | Add to Home Screen | Install app / A2HS | Share → Add to Home Screen (no Wake Lock) |
 
-For phone testing against a home PC, prefer **Tailscale / Cloudflare Tunnel** so the phone can hit both UI and API; local `dotnet run` is enough on desktop.
+For phone testing against a home PC, prefer **Tailscale** (or same-Wi‑Fi LAN) so the phone can hit both UI and API — see **Home phone access**. Local `dotnet run` is enough on desktop. Paid hosting is not required.
 
 ## Solution layout
 
