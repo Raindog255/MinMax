@@ -90,6 +90,51 @@ namespace MinMax.Infrastructure.Migrations
                     b.ToTable("exercises", (string)null);
                 });
 
+            modelBuilder.Entity("MinMax.Infrastructure.Entities.Invite", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("CreatedByApiKey")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("RedeemedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RedeemedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("RedeemedByUserId");
+
+                    b.ToTable("invites", (string)null);
+                });
+
             modelBuilder.Entity("MinMax.Infrastructure.Entities.Regimen", b =>
                 {
                     b.Property<Guid>("Id")
@@ -289,6 +334,58 @@ namespace MinMax.Infrastructure.Migrations
                     b.ToTable("session_sets", (string)null);
                 });
 
+            modelBuilder.Entity("MinMax.Infrastructure.Entities.User", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AccessTokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccessTokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("DisplayName");
+
+                    b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("MinMax.Infrastructure.Entities.Invite", b =>
+                {
+                    b.HasOne("MinMax.Infrastructure.Entities.User", "CreatedByUser")
+                        .WithMany("CreatedInvites")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("MinMax.Infrastructure.Entities.User", "RedeemedByUser")
+                        .WithMany("RedeemedInvites")
+                        .HasForeignKey("RedeemedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("RedeemedByUser");
+                });
+
             modelBuilder.Entity("MinMax.Infrastructure.Entities.RegimenDay", b =>
                 {
                     b.HasOne("MinMax.Infrastructure.Entities.Regimen", "Regimen")
@@ -382,6 +479,13 @@ namespace MinMax.Infrastructure.Migrations
             modelBuilder.Entity("MinMax.Infrastructure.Entities.Session", b =>
                 {
                     b.Navigation("Sets");
+                });
+
+            modelBuilder.Entity("MinMax.Infrastructure.Entities.User", b =>
+                {
+                    b.Navigation("CreatedInvites");
+
+                    b.Navigation("RedeemedInvites");
                 });
 #pragma warning restore 612, 618
         }

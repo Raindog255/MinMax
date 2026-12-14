@@ -1,21 +1,19 @@
-using Microsoft.Extensions.Configuration;
-
 namespace MinMax.Web.Services;
 
 public sealed class ApiAuthorizationMessageHandler : DelegatingHandler
 {
-    private readonly string _apiKey;
+    private readonly AuthSession _session;
 
-    public ApiAuthorizationMessageHandler(IConfiguration configuration)
+    public ApiAuthorizationMessageHandler(AuthSession session)
     {
-        _apiKey = configuration["Api:Key"] ?? string.Empty;
+        _session = session;
     }
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (!string.IsNullOrWhiteSpace(_apiKey))
+        if (!string.IsNullOrWhiteSpace(_session.BearerToken))
         {
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _apiKey);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _session.BearerToken);
         }
 
         return base.SendAsync(request, cancellationToken);

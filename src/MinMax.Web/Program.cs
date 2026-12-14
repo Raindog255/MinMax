@@ -7,6 +7,13 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
+builder.Services.AddScoped(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var session = new AuthSession();
+    session.UseApiKey(config["Api:Key"]);
+    return session;
+});
 builder.Services.AddScoped<ApiAuthorizationMessageHandler>();
 builder.Services.AddScoped<WorkoutDeviceService>();
 builder.Services.AddScoped<PwaInstallService>();

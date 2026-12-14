@@ -25,6 +25,10 @@ public sealed class WorkoutDbContext : DbContext
 
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
+    public DbSet<User> Users => Set<User>();
+
+    public DbSet<Invite> Invites => Set<Invite>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Exercise>(exercise =>
@@ -133,6 +137,33 @@ public sealed class WorkoutDbContext : DbContext
                     Key = "flat_blank_mode",
                     Value = "true"
                 });
+        });
+
+        modelBuilder.Entity<User>(user =>
+        {
+            user.ToTable("users");
+            user.HasKey(item => item.Id);
+            user.Property(item => item.DisplayName).HasMaxLength(120).IsRequired();
+            user.Property(item => item.AccessTokenHash).HasMaxLength(64).IsRequired();
+            user.HasIndex(item => item.AccessTokenHash).IsUnique();
+            user.HasIndex(item => item.DisplayName);
+        });
+
+        modelBuilder.Entity<Invite>(invite =>
+        {
+            invite.ToTable("invites");
+            invite.HasKey(item => item.Id);
+            invite.Property(item => item.Code).HasMaxLength(64).IsRequired();
+            invite.Property(item => item.Note).HasMaxLength(500);
+            invite.HasIndex(item => item.Code).IsUnique();
+            invite.HasOne(item => item.CreatedByUser)
+                .WithMany(user => user.CreatedInvites)
+                .HasForeignKey(item => item.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+            invite.HasOne(item => item.RedeemedByUser)
+                .WithMany(user => user.RedeemedInvites)
+                .HasForeignKey(item => item.RedeemedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

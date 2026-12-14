@@ -1,0 +1,196 @@
+@page "/invites"
+@using MinMax.Application.Contracts
+@inject ApiClient Api
+
+<PageTitle>Invites · MinMax</PageTitle>
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Household access</p>
+        <h1>Invites</h1>
+        <p class="lede">Generate invite links for siblings. Redeem creates a user access token; the shared API key still works for local Luke use. Data stays shared (no tenants yet).</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <p class="error">@_error</p>
+}
+@if (!string.IsNullOrWhiteSpace(_info))
+{
+    <p class="muted">@_info</p>
+}
+
+@if (_me is not null)
+{
+    <p class="muted">Signed in as <strong>@_me.DisplayName</strong> (@_me.Kind).</p>
+}
+
+<section class="panel">
+    <h2>Create invite</h2>
+    <EditForm Model="_form" OnValidSubmit="CreateAsync">
+        <div class="grid two">
+            <label>
+                Expires in days (optional)
+                <InputNumber @bind-Value="_form.ExpiresInDays" />
+            </label>
+            <label>
+                Note
+                <InputText @bind-Value="_form.Note" />
+            </label>
+        </div>
+        <div class="actions">
+            <button class="btn primary" type="submit" disabled="@_busy">Create invite</button>
+        </div>
+    </EditForm>
+    @if (!string.IsNullOrWhiteSpace(_lastJoinUrl))
+    {
+        <p class="muted">Latest join path: <code>@_lastJoinUrl</code> — open on this host as <a href="@_lastJoinUrl">@_lastJoinUrl</a></p>
+    }
+</section>
+
+<section class="panel">
+    <h2>Users</h2>
+    @if (_users is null)
+    {
+        <p class="muted">Loading…</p>
+    }
+    else if (_users.Count == 0)
+    {
+        <p class="muted">No redeemed users yet.</p>
+    }
+    else
+    {
+        <table class="table compact">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Created</th>
+                    <th>Last seen</th>
+                    <th>Active</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var user in _users)
+                {
+                    <tr>
+                        <td>@user.DisplayName</td>
+                        <td>@user.CreatedAt.ToLocalTime().ToString("g")</td>
+                        <td>@(user.LastSeenAt?.ToLocalTime().ToString("g") ?? "—")</td>
+                        <td>@(user.IsActive ? "yes" : "no")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+<section class="panel">
+    <h2>Invite history</h2>
+    @if (_invites is null)
+    {
+        <p class="muted">Loading…</p>
+    }
+    else if (_invites.Count == 0)
+    {
+        <p class="muted">No invites yet.</p>
+    }
+    else
+    {
+        <table class="table compact">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Created</th>
+                    <th>Expires</th>
+                    <th>Redeemed</th>
+                    <th>Note</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var invite in _invites)
+                {
+                    <tr>
+                        <td>
+                            <code>@invite.Code</code>
+                            <div><a href="@invite.RedeemPath">@invite.RedeemPath</a></div>
+                        </td>
+                        <td>@invite.CreatedAt.ToLocalTime().ToString("g")</td>
+                        <td>@(invite.ExpiresAt?.ToLocalTime().ToString("g") ?? "—")</td>
+                        <td>
+                            @if (invite.RedeemedAt is null)
+                            {
+                                <span class="muted">open</span>
+                            }
+                            else
+                            {
+                                <span>@(invite.RedeemedByDisplayName ?? "user") · @invite.RedeemedAt.Value.ToLocalTime().ToString("g")</span>
+                            }
+                        </td>
+                        <td>@(invite.Note ?? "—")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+@code {
+    private MeDto? _me;
+    private List<InviteDto>? _invites;
+    private List<UserDto>? _users;
+    private readonly CreateForm _form = new();
+    private bool _busy;
+    private string? _error;
+    private string? _info;
+    private string? _lastJoinUrl;
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        _error = null;
+        try
+        {
+            _me = await Api.GetMeAsync();
+            _invites = await Api.GetInvitesAsync() ?? [];
+            _users = await Api.GetUsersAsync() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        _error = null;
+        _info = null;
+        try
+        {
+            var invite = await Api.CreateInviteAsync(new CreateInviteRequest(_form.ExpiresInDays, _form.Note));
+            if (invite is not null)
+            {
+                _lastJoinUrl = invite.RedeemPath;
+                _info = $"Created {invite.Code}";
+                _form.Note = null;
+                await ReloadAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private sealed class CreateForm
+    {
+        public int? ExpiresInDays { get; set; } = 14;
+        public string? Note { get; set; }
+    }
+}

@@ -1,0 +1,30 @@
+@inject AuthSession Session
+@inject IJSRuntime Js
+@inject IConfiguration Config
+
+@code {
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            var stored = await Js.InvokeAsync<string?>("localStorage.getItem", AuthSession.UserTokenStorageKey);
+            if (!string.IsNullOrWhiteSpace(stored))
+            {
+                Session.UseUserToken(stored);
+            }
+            else
+            {
+                Session.UseApiKey(Config["Api:Key"]);
+            }
+        }
+        catch
+        {
+            Session.UseApiKey(Config["Api:Key"]);
+        }
+    }
+}
