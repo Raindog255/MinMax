@@ -118,4 +118,69 @@ public sealed class ApiClient
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
     }
+
+    public Task<List<SessionSummaryDto>?> GetSessionsAsync(int limit = 20) =>
+        _http.GetFromJsonAsync<List<SessionSummaryDto>>($"sessions?limit={limit}");
+
+    public async Task<SessionDetailDto?> GetInProgressSessionAsync()
+    {
+        var response = await _http.GetAsync("sessions/in-progress");
+        if (response.StatusCode == System.Net.HttpStatusCode.NoContent)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<SessionDetailDto>();
+    }
+
+    public Task<SessionDetailDto?> GetSessionAsync(Guid id) =>
+        _http.GetFromJsonAsync<SessionDetailDto>($"sessions/{id}");
+
+    public async Task<SessionDetailDto?> StartSessionAsync(StartSessionRequest request)
+    {
+        var response = await _http.PostAsJsonAsync("sessions", request);
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            throw new InvalidOperationException(
+                "Another workout is already in progress. Resume it from the Workout page, or abandon it first.");
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<SessionDetailDto>();
+    }
+
+    public async Task<SessionDetailDto?> UpdateSessionSetAsync(Guid sessionId, Guid setId, UpdateSessionSetRequest request)
+    {
+        var response = await _http.PutAsJsonAsync($"sessions/{sessionId}/sets/{setId}", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<SessionDetailDto>();
+    }
+
+    public async Task<SessionDetailDto?> CompleteSessionAsync(Guid id, CompleteSessionRequest? request = null)
+    {
+        var response = await _http.PostAsJsonAsync($"sessions/{id}/complete", request ?? new CompleteSessionRequest(null));
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<SessionDetailDto>();
+    }
+
+    public async Task<SessionDetailDto?> AbandonSessionAsync(Guid id)
+    {
+        var response = await _http.PostAsJsonAsync($"sessions/{id}/abandon", new { });
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<SessionDetailDto>();
+    }
+
+    public Task<ExerciseLastPerformanceDto?> GetLastPerformanceAsync(Guid exerciseId) =>
+        _http.GetFromJsonAsync<ExerciseLastPerformanceDto>($"exercises/{exerciseId}/last-performance");
+
+    public Task<AppSettingsDto?> GetSettingsAsync() =>
+        _http.GetFromJsonAsync<AppSettingsDto>("settings");
+
+    public async Task<AppSettingsDto?> UpdateSettingsAsync(UpdateAppSettingsRequest request)
+    {
+        var response = await _http.PutAsJsonAsync("settings", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<AppSettingsDto>();
+    }
 }

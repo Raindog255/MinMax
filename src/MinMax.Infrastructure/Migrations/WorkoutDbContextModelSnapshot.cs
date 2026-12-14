@@ -42,6 +42,16 @@ namespace MinMax.Infrastructure.Migrations
                         {
                             Key = "weight_unit",
                             Value = "lb"
+                        },
+                        new
+                        {
+                            Key = "rest_end_cue",
+                            Value = "both"
+                        },
+                        new
+                        {
+                            Key = "flat_blank_mode",
+                            Value = "true"
                         });
                 });
 
@@ -238,6 +248,10 @@ namespace MinMax.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("LoggedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<decimal?>("Percent1Rm")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
                     b.Property<Guid?>("RegimenExerciseId")
                         .HasColumnType("uuid");
 
@@ -247,11 +261,18 @@ namespace MinMax.Infrastructure.Migrations
                     b.Property<int?>("RestTakenSeconds")
                         .HasColumnType("integer");
 
+                    b.Property<decimal?>("Rpe")
+                        .HasPrecision(4, 1)
+                        .HasColumnType("numeric(4,1)");
+
                     b.Property<Guid>("SessionId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("SetIndex")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("Skipped")
+                        .HasColumnType("boolean");
 
                     b.Property<decimal?>("Weight")
                         .HasPrecision(8, 2)
@@ -263,7 +284,7 @@ namespace MinMax.Infrastructure.Migrations
 
                     b.HasIndex("RegimenExerciseId");
 
-                    b.HasIndex("SessionId", "SetIndex");
+                    b.HasIndex("SessionId", "ExerciseId", "SetIndex");
 
                     b.ToTable("session_sets", (string)null);
                 });

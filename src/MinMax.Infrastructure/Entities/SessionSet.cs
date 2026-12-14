@@ -22,7 +22,13 @@ public sealed class SessionSet
 
     public decimal? Weight { get; set; }
 
+    public decimal? Rpe { get; set; }
+
+    public decimal? Percent1Rm { get; set; }
+
     public bool Completed { get; set; }
+
+    public bool Skipped { get; set; }
 
     public int? RestTakenSeconds { get; set; }
 

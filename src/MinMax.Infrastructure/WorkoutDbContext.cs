@@ -98,7 +98,9 @@ public sealed class WorkoutDbContext : DbContext
             set.ToTable("session_sets");
             set.HasKey(item => item.Id);
             set.Property(item => item.Weight).HasPrecision(8, 2);
-            set.HasIndex(item => new { item.SessionId, item.SetIndex });
+            set.Property(item => item.Rpe).HasPrecision(4, 1);
+            set.Property(item => item.Percent1Rm).HasPrecision(5, 2);
+            set.HasIndex(item => new { item.SessionId, item.ExerciseId, item.SetIndex });
             set.HasOne(item => item.Exercise)
                 .WithMany(exercise => exercise.SessionSets)
                 .HasForeignKey(item => item.ExerciseId)
@@ -115,11 +117,22 @@ public sealed class WorkoutDbContext : DbContext
             setting.HasKey(item => item.Key);
             setting.Property(item => item.Key).HasMaxLength(100);
             setting.Property(item => item.Value).HasMaxLength(200).IsRequired();
-            setting.HasData(new AppSetting
-            {
-                Key = "weight_unit",
-                Value = Preferences.DefaultWeightUnit
-            });
+            setting.HasData(
+                new AppSetting
+                {
+                    Key = "weight_unit",
+                    Value = Preferences.DefaultWeightUnit
+                },
+                new AppSetting
+                {
+                    Key = "rest_end_cue",
+                    Value = "both"
+                },
+                new AppSetting
+                {
+                    Key = "flat_blank_mode",
+                    Value = "true"
+                });
         });
     }
 }

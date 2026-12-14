@@ -22,7 +22,8 @@ else
             <p class="lede">@(Regimen.Description ?? "Read-only schedule view of this regimen.")</p>
         </div>
         <div class="actions">
-            <a class="btn primary" href="@($"regimens/{Id}")">Edit designer</a>
+            <a class="btn" href="@($"regimens/{Id}")">Edit designer</a>
+            <a class="btn primary" href="workout">Workout picker</a>
         </div>
     </div>
 
@@ -38,7 +39,10 @@ else
             @foreach (var day in Regimen.Days)
             {
                 <section class="panel">
-                    <h2>@day.Name</h2>
+                    <div class="page-head">
+                        <h2>@day.Name</h2>
+                        <a class="btn primary" href="@($"workout?dayId={day.Id}")">Start</a>
+                    </div>
                     @if (!string.IsNullOrWhiteSpace(day.Notes))
                     {
                         <p class="muted">@day.Notes</p>

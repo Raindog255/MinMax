@@ -1,0 +1,140 @@
+@page "/history"
+@using MinMax.Application.Contracts
+@inject ApiClient Api
+
+<PageTitle>History · MinMax</PageTitle>
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Progress</p>
+        <h1>History</h1>
+        <p class="lede">Recent sessions and last logged weights. Lightweight — charts come later.</p>
+    </div>
+    <div class="actions">
+        <a class="btn primary" href="workout">Workout</a>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <p class="error">@_error</p>
+}
+
+@if (_sessions is null)
+{
+    <p>Loading…</p>
+}
+else if (_sessions.Count == 0)
+{
+    <p class="muted">No sessions yet. Start one from Workout.</p>
+}
+else
+{
+    <section class="panel">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>When</th>
+                    <th>Day</th>
+                    <th>Status</th>
+                    <th>Sets</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var session in _sessions)
+                {
+                    <tr>
+                        <td>@session.StartedAt.ToLocalTime().ToString("g")</td>
+                        <td>
+                            <strong>@(session.RegimenDayName ?? "Session")</strong>
+                            <div class="muted">@(session.RegimenName ?? "—")</div>
+                        </td>
+                        <td>@session.Status</td>
+                        <td>@session.CompletedSetCount / @session.SetCount</td>
+                        <td>
+                            @if (session.Status == "in_progress")
+                            {
+                                <a class="btn link" href="@($"workout/{session.Id}")">Resume</a>
+                            }
+                            else
+                            {
+                                <button class="btn link" type="button" @onclick="() => ToggleDetailAsync(session.Id)">
+                                    @(_expanded == session.Id ? "Hide" : "Detail")
+                                </button>
+                            }
+                        </td>
+                    </tr>
+                    @if (_expanded == session.Id && _detail is not null && _detail.Id == session.Id)
+                    {
+                        <tr>
+                            <td colspan="5">
+                                <ol class="upcoming">
+                                    @foreach (var set in _detail.Sets)
+                                    {
+                                        <li>
+                                            <strong>@set.ExerciseName</strong> · set @set.SetIndex ·
+                                            @if (set.Skipped)
+                                            {
+                                                <span>skipped</span>
+                                            }
+                                            else if (set.Completed)
+                                            {
+                                                <span>@(set.Weight?.ToString("0.##") ?? "—") lbs × @(set.Reps?.ToString() ?? "—")
+                                                    @if (set.Rpe is not null) { <text> · RPE @set.Rpe.Value.ToString("0.#")</text> }
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="muted">not logged</span>
+                                            }
+                                        </li>
+                                    }
+                                </ol>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    private List<SessionSummaryDto>? _sessions;
+    private SessionDetailDto? _detail;
+    private Guid? _expanded;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _sessions = await Api.GetSessionsAsync(30) ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task ToggleDetailAsync(Guid id)
+    {
+        if (_expanded == id)
+        {
+            _expanded = null;
+            return;
+        }
+
+        _error = null;
+        try
+        {
+            _detail = await Api.GetSessionAsync(id);
+            _expanded = id;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

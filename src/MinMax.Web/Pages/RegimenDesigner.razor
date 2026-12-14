@@ -26,6 +26,7 @@ else
         </div>
         <div class="actions">
             <a class="btn" href="@($"regimens/{Id}/overview")">Overview</a>
+            <a class="btn primary" href="workout">Start workout</a>
         </div>
     </div>
 
@@ -110,26 +111,82 @@ else
                 <tbody>
                     @foreach (var rx in day.Exercises)
                     {
-                        <tr>
-                            <td>
-                                <strong>@rx.ExerciseName</strong>
-                                @if (!string.IsNullOrWhiteSpace(rx.Notes))
-                                {
-                                    <div class="muted">@rx.Notes</div>
-                                }
-                            </td>
-                            <td>@rx.TargetSets</td>
-                            <td>@FormatReps(rx)</td>
-                            <td>@(rx.TargetWeight?.ToString("0.##") ?? "—")</td>
-                            <td>@(rx.TargetRpe?.ToString("0.#") ?? "—")</td>
-                            <td>@(rx.TargetPercent1Rm?.ToString("0.##") ?? "—")</td>
-                            <td>@(rx.RestSeconds?.ToString() ?? "—")</td>
-                            <td class="row-actions">
-                                <button class="btn link" type="button" disabled="@(_busy || rx.SortOrder == 0)" @onclick="() => MoveExerciseAsync(day, rx, -1)">Up</button>
-                                <button class="btn link" type="button" disabled="@(_busy || rx.SortOrder == day.Exercises.Count - 1)" @onclick="() => MoveExerciseAsync(day, rx, 1)">Down</button>
-                                <button class="btn link danger" type="button" @onclick="() => DeleteExerciseAsync(day.Id, rx.Id)">Remove</button>
-                            </td>
-                        </tr>
+                        @if (_editingId == rx.Id)
+                        {
+                            <tr>
+                                <td colspan="8">
+                                    <EditForm Model="_editForm" OnValidSubmit="() => SaveEditAsync(day.Id, rx.Id)">
+                                        <div class="grid three">
+                                            <label>
+                                                Exercise
+                                                <InputSelect @bind-Value="_editForm.ExerciseId">
+                                                    @foreach (var exercise in _exercises)
+                                                    {
+                                                        <option value="@exercise.Id">@exercise.Name</option>
+                                                    }
+                                                </InputSelect>
+                                            </label>
+                                            <label>
+                                                Sets
+                                                <InputNumber @bind-Value="_editForm.TargetSets" />
+                                            </label>
+                                            <label>
+                                                Reps
+                                                <InputNumber @bind-Value="_editForm.TargetReps" />
+                                            </label>
+                                            <label>
+                                                Weight (lbs)
+                                                <InputNumber @bind-Value="_editForm.TargetWeight" />
+                                            </label>
+                                            <label>
+                                                RPE
+                                                <InputNumber @bind-Value="_editForm.TargetRpe" />
+                                            </label>
+                                            <label>
+                                                %1RM
+                                                <InputNumber @bind-Value="_editForm.TargetPercent1Rm" />
+                                            </label>
+                                            <label>
+                                                Rest (seconds)
+                                                <InputNumber @bind-Value="_editForm.RestSeconds" />
+                                            </label>
+                                            <label class="span-2">
+                                                Notes
+                                                <InputText @bind-Value="_editForm.Notes" />
+                                            </label>
+                                        </div>
+                                        <div class="actions">
+                                            <button class="btn primary" type="submit" disabled="@_busy">Save prescription</button>
+                                            <button class="btn" type="button" @onclick="CancelEdit">Cancel</button>
+                                        </div>
+                                    </EditForm>
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@rx.ExerciseName</strong>
+                                    @if (!string.IsNullOrWhiteSpace(rx.Notes))
+                                    {
+                                        <div class="muted">@rx.Notes</div>
+                                    }
+                                </td>
+                                <td>@rx.TargetSets</td>
+                                <td>@FormatReps(rx)</td>
+                                <td>@(rx.TargetWeight?.ToString("0.##") ?? "—")</td>
+                                <td>@(rx.TargetRpe?.ToString("0.#") ?? "—")</td>
+                                <td>@(rx.TargetPercent1Rm?.ToString("0.##") ?? "—")</td>
+                                <td>@(rx.RestSeconds?.ToString() ?? "—")</td>
+                                <td class="row-actions">
+                                    <button class="btn link" type="button" disabled="@_busy" @onclick="() => BeginEdit(rx)">Edit</button>
+                                    <button class="btn link" type="button" disabled="@(_busy || rx.SortOrder == 0)" @onclick="() => MoveExerciseAsync(day, rx, -1)">Up</button>
+                                    <button class="btn link" type="button" disabled="@(_busy || rx.SortOrder == day.Exercises.Count - 1)" @onclick="() => MoveExerciseAsync(day, rx, 1)">Down</button>
+                                    <button class="btn link danger" type="button" @onclick="() => DeleteExerciseAsync(day.Id, rx.Id)">Remove</button>
+                                </td>
+                            </tr>
+                        }
                     }
                 </tbody>
             </table>
@@ -192,6 +249,8 @@ else
     private RegimenEditForm _regimenForm = new();
     private DayForm _dayForm = new();
     private readonly Dictionary<Guid, PrescriptionForm> _dayForms = new();
+    private Guid? _editingId;
+    private PrescriptionForm _editForm = new();
     private bool _busy;
     private string? _error;
 
@@ -305,9 +364,63 @@ else
         });
     }
 
+    private void BeginEdit(RegimenExerciseDto rx)
+    {
+        _editingId = rx.Id;
+        _editForm = new PrescriptionForm
+        {
+            ExerciseId = rx.ExerciseId.ToString(),
+            TargetSets = rx.TargetSets,
+            TargetReps = rx.TargetReps,
+            TargetWeight = rx.TargetWeight,
+            TargetRpe = rx.TargetRpe,
+            TargetPercent1Rm = rx.TargetPercent1Rm,
+            RestSeconds = rx.RestSeconds,
+            Notes = rx.Notes
+        };
+    }
+
+    private void CancelEdit()
+    {
+        _editingId = null;
+        _editForm = new();
+    }
+
+    private async Task SaveEditAsync(Guid dayId, Guid prescriptionId)
+    {
+        if (!Guid.TryParse(_editForm.ExerciseId, out var exerciseId) || exerciseId == Guid.Empty)
+        {
+            _error = "Select an exercise.";
+            return;
+        }
+
+        await MutateAsync(async () =>
+        {
+            Regimen = await Api.UpdateExerciseAsync(Id, dayId, prescriptionId, new UpdateRegimenExerciseRequest(
+                exerciseId,
+                _editForm.TargetSets,
+                _editForm.TargetReps,
+                null,
+                null,
+                _editForm.TargetWeight,
+                _editForm.TargetRpe,
+                _editForm.TargetPercent1Rm,
+                _editForm.RestSeconds,
+                _editForm.Notes));
+            CancelEdit();
+        });
+    }
+
     private async Task DeleteExerciseAsync(Guid dayId, Guid prescriptionId)
     {
-        await MutateAsync(async () => Regimen = await Api.DeleteExerciseAsync(Id, dayId, prescriptionId));
+        await MutateAsync(async () =>
+        {
+            Regimen = await Api.DeleteExerciseAsync(Id, dayId, prescriptionId);
+            if (_editingId == prescriptionId)
+            {
+                CancelEdit();
+            }
+        });
     }
 
     private async Task MoveExerciseAsync(RegimenDayDto day, RegimenExerciseDto rx, int delta)

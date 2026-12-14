@@ -1,0 +1,67 @@
+namespace MinMax.Application.Contracts;
+
+public sealed record SessionSummaryDto(
+    Guid Id,
+    Guid? RegimenDayId,
+    string? RegimenDayName,
+    Guid? RegimenId,
+    string? RegimenName,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? CompletedAt,
+    string Status,
+    int SetCount,
+    int CompletedSetCount);
+
+public sealed record SessionDetailDto(
+    Guid Id,
+    Guid? RegimenDayId,
+    string? RegimenDayName,
+    Guid? RegimenId,
+    string? RegimenName,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? CompletedAt,
+    string Status,
+    string? Notes,
+    IReadOnlyList<SessionSetDto> Sets);
+
+public sealed record SessionSetDto(
+    Guid Id,
+    Guid SessionId,
+    Guid ExerciseId,
+    string ExerciseName,
+    Guid? RegimenExerciseId,
+    int SetIndex,
+    int? Reps,
+    decimal? Weight,
+    decimal? Rpe,
+    decimal? Percent1Rm,
+    bool Completed,
+    bool Skipped,
+    int? RestTakenSeconds,
+    int? PrescribedRestSeconds,
+    int? TargetReps,
+    int? TargetRepsMin,
+    int? TargetRepsMax,
+    decimal? TargetWeight,
+    decimal? TargetRpe,
+    decimal? TargetPercent1Rm,
+    DateTimeOffset LoggedAt);
+
+public sealed record StartSessionRequest(Guid RegimenDayId, string? Notes);
+
+public sealed record UpdateSessionSetRequest(
+    int? Reps,
+    decimal? Weight,
+    decimal? Rpe,
+    decimal? Percent1Rm,
+    bool Completed,
+    bool Skipped,
+    int? RestTakenSeconds);
+
+public sealed record CompleteSessionRequest(string? Notes);
+
+public sealed record ExerciseLastPerformanceDto(
+    Guid ExerciseId,
+    string ExerciseName,
+    DateTimeOffset? LastLoggedAt,
+    IReadOnlyList<SessionSetDto> LastSets);

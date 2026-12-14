@@ -1,13 +1,57 @@
 ﻿@page "/"
+@inject PwaInstallService Pwa
 
 <PageTitle>MinMax</PageTitle>
 
 <section class="hero">
-    <p class="eyebrow">Workout designer</p>
+    <p class="eyebrow">Train · design · log</p>
     <h1>MinMax</h1>
-    <p class="lede">Build free-form regimens with sets, reps, weight, RPE, and %1RM. Session logging lands in Phase 2.</p>
+    <p class="lede">Design regimens in the browser, then run them on your phone with set logging, rest timers, and wake lock.</p>
     <div class="actions">
-        <a class="btn primary" href="exercises">Exercise library</a>
+        <a class="btn primary" href="workout">Start workout</a>
         <a class="btn" href="regimens">Regimens</a>
+        <a class="btn" href="exercises">Exercises</a>
+        @if (_canInstall)
+        {
+            <button class="btn" type="button" @onclick="InstallAsync">Install app</button>
+        }
     </div>
+    @if (_standalone)
+    {
+        <p class="muted">Running as installed app.</p>
+    }
+    else if (_ready && !_canInstall)
+    {
+        <p class="muted install-hint">On Android Chrome: menu → <strong>Install app</strong> / <strong>Add to Home screen</strong> (needs the site open over localhost or HTTPS with the service worker registered).</p>
+    }
 </section>
+
+@code {
+    private bool _canInstall;
+    private bool _standalone;
+    private bool _ready;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        await Pwa.InitializeAsync(async canInstall =>
+        {
+            _canInstall = canInstall;
+            await InvokeAsync(StateHasChanged);
+        });
+        _canInstall = Pwa.CanInstall;
+        _standalone = Pwa.IsStandalone;
+        _ready = true;
+        StateHasChanged();
+    }
+
+    private async Task InstallAsync()
+    {
+        await Pwa.PromptAsync();
+        _canInstall = Pwa.CanInstall;
+    }
+}
