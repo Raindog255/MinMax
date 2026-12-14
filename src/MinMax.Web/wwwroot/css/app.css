@@ -402,6 +402,13 @@ input, textarea, select {
     max-width: 36rem;
 }
 
+.chart-wrap {
+    position: relative;
+    width: 100%;
+    height: 18rem;
+    margin-top: 0.75rem;
+}
+
 .blank-overlay {
     position: fixed;
     inset: 0;

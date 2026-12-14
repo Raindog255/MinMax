@@ -1,6 +1,6 @@
 // Development service worker: cache a small set of static shell assets for offline reopen,
 // but keep app code/network-first so local edits still show up after refresh.
-const STATIC_CACHE = 'minmax-static-v1';
+const STATIC_CACHE = 'minmax-static-v2';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -11,6 +11,8 @@ const STATIC_ASSETS = [
   './icon-512.png',
   './icon-192-maskable.png',
   './icon-512-maskable.png',
+  './js/lib/chart.umd.min.js',
+  './js/charts.js',
   './js/workoutRunner.js',
   './js/pwaInstall.js'
 ];

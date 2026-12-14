@@ -97,6 +97,7 @@ app.MapGet("/preferences", () => Results.Ok(new { weightUnit = MinMax.Applicatio
 ExerciseEndpoints.Map(app);
 RegimenEndpoints.Map(app);
 SessionEndpoints.Map(app);
+ProgressEndpoints.Map(app);
 SettingsEndpoints.Map(app);
 InviteEndpoints.Map(app);
 
