@@ -1,8 +1,9 @@
 # MinMax
 
-Personal workout regimen designer (Phase 1). ASP.NET Core 8 API + Blazor WASM PWA against Postgres.
+Personal workout regimen designer + phone runner. ASP.NET Core 8 API + Blazor WASM PWA against Postgres.
 
-Phase 1 covers the **exercise library** and **regimen designer** only. Session logging / phone runner is Phase 2.
+Phase 1: exercise library and regimen designer.  
+Phase 2: phone workout runner (set logging, rest timer, wake lock, rest cues, resume, history).
 
 ## Prerequisites
 
@@ -53,7 +54,7 @@ cd C:\Dev\MinMax
 dotnet run --project src/MinMax.Service
 ```
 
-Terminal 2 — Blazor designer:
+Terminal 2 — Blazor PWA:
 
 ```powershell
 cd C:\Dev\MinMax
@@ -69,6 +70,30 @@ Auth header for API calls:
 Authorization: Bearer minmax-dev-key-change-me
 ```
 
+## Phase 2 runner
+
+- **Start** from Workout picker, regimen overview “Start”, or `/workout?dayId=…`
+- **Log** weight / reps / RPE / %1RM per set; complete or skip
+- **Rest timer** uses prescription rest (else exercise default)
+- **Screen Wake Lock** via JS interop while a session is active
+- **Flat blank mode** (optional): near-black overlay when the phone lies flat (orientation). **Browsers cannot set backlight brightness** — blank mode is UI-only
+- **Rest-end cues**: vibrate / sound / both / silent (Settings)
+- **Resume** in-progress session after refresh (API + `localStorage`)
+- **History**: recent sessions + expandable set detail; last weights shown on the current exercise
+
+### Platform notes (Android first)
+
+| Feature | Android Chrome | iOS Safari |
+| --- | --- | --- |
+| Screen Wake Lock | Supported when visible | Generally unavailable |
+| Fullscreen | Works after gesture | Limited / may ignore |
+| Vibration | Supported | Not available |
+| Web Audio beep | Supported after gesture | Usually OK after gesture |
+| Device orientation (flat) | Works on HTTPS / localhost | May require permission prompt |
+| Brightness API | **None** (blank overlay only) | **None** |
+
+For phone testing against a home PC, use Tailscale / Cloudflare Tunnel later; local `dotnet run` is enough on desktop.
+
 ## Solution layout
 
 ```text
@@ -76,7 +101,7 @@ src/
   MinMax.Service/          Minimal APIs + Bearer gate
   MinMax.Application/      DTOs / contracts
   MinMax.Infrastructure/   EF Core 8 + Npgsql 8.0.11 + migrations
-  MinMax.Web/              Blazor WASM PWA (designer)
+  MinMax.Web/              Blazor WASM PWA (designer + runner)
 tests/
   MinMax.Tests/
 ```
@@ -87,9 +112,3 @@ Code is **not** shared with SpotHub. The only shared resource is the Docker Post
 
 - `docker/init-workout-db.sql`
 - compose volume mount for that init script
-
-## Phase 1 vs leftover
-
-**Done:** exercises CRUD, regimens + ordered days + prescriptions (sets/reps/weight/RPE/%1RM/rest), overview, migrations including `sessions` / `session_sets` schema stubs, Bearer auth, README.
-
-**Not in Phase 1:** session logging UI, wake lock / fullscreen runner, invite auth, charts, hosting.

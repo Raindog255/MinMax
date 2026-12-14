@@ -8,6 +8,7 @@ builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
 builder.Services.AddScoped<ApiAuthorizationMessageHandler>();
+builder.Services.AddScoped<WorkoutDeviceService>();
 builder.Services.AddHttpClient<ApiClient>((sp, client) =>
 {
     var config = sp.GetRequiredService<IConfiguration>();

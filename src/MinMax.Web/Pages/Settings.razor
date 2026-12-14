@@ -1,0 +1,138 @@
+@page "/settings"
+@using MinMax.Application.Contracts
+@inject ApiClient Api
+
+<PageTitle>Settings · MinMax</PageTitle>
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Preferences</p>
+        <h1>Settings</h1>
+        <p class="lede">Rest-end cues and flat blank mode for the phone runner. Android Chrome first.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <p class="error">@_error</p>
+}
+@if (!string.IsNullOrWhiteSpace(_saved))
+{
+    <p class="muted">@_saved</p>
+}
+
+@if (_form is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <section class="panel">
+        <EditForm Model="_form" OnValidSubmit="SaveAsync">
+            <div class="grid two">
+                <label>
+                    Weight unit
+                    <InputSelect @bind-Value="_form.WeightUnit">
+                        <option value="lb">lb</option>
+                        <option value="kg">kg</option>
+                    </InputSelect>
+                </label>
+                <label>
+                    Rest-end cue
+                    <InputSelect @bind-Value="_form.RestEndCue">
+                        <option value="both">Vibrate + sound</option>
+                        <option value="vibrate">Vibrate only</option>
+                        <option value="sound">Sound only</option>
+                        <option value="silent">Silent</option>
+                    </InputSelect>
+                </label>
+                <label class="span-2">
+                    Flat blank mode
+                    <InputCheckbox @bind-Value="_form.FlatBlankModeEnabled" />
+                    <span class="muted">When the phone lies flat, show a near-black overlay to save attention (not true backlight dimming).</span>
+                </label>
+            </div>
+            <div class="actions">
+                <button class="btn primary" type="submit" disabled="@_busy">Save settings</button>
+            </div>
+        </EditForm>
+    </section>
+
+    <section class="panel">
+        <h2>Platform notes</h2>
+        <ul class="overview-list">
+            <li><strong>Android Chrome:</strong> Screen Wake Lock, Fullscreen, Vibration, and Web Audio work when the page is visible / after a gesture.</li>
+            <li><strong>iOS Safari:</strong> Wake Lock is generally unavailable; vibrate is unavailable; orientation may need a permission prompt; fullscreen is limited.</li>
+            <li><strong>Brightness:</strong> Browsers cannot set display brightness. Blank mode is a black UI overlay only.</li>
+        </ul>
+    </section>
+}
+
+@code {
+    private SettingsForm? _form;
+    private bool _busy;
+    private string? _error;
+    private string? _saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var settings = await Api.GetSettingsAsync();
+            if (settings is not null)
+            {
+                _form = new SettingsForm
+                {
+                    WeightUnit = settings.WeightUnit,
+                    RestEndCue = settings.RestEndCue,
+                    FlatBlankModeEnabled = settings.FlatBlankModeEnabled
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_form is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _saved = null;
+        try
+        {
+            var updated = await Api.UpdateSettingsAsync(new UpdateAppSettingsRequest(
+                _form.WeightUnit,
+                _form.RestEndCue,
+                _form.FlatBlankModeEnabled));
+            if (updated is not null)
+            {
+                _form.WeightUnit = updated.WeightUnit;
+                _form.RestEndCue = updated.RestEndCue;
+                _form.FlatBlankModeEnabled = updated.FlatBlankModeEnabled;
+                _saved = "Saved.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private sealed class SettingsForm
+    {
+        public string WeightUnit { get; set; } = "lb";
+        public string RestEndCue { get; set; } = "both";
+        public bool FlatBlankModeEnabled { get; set; } = true;
+    }
+}
