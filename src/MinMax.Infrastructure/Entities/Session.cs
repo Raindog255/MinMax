@@ -8,6 +8,11 @@ public sealed class Session
 
     public RegimenDay? RegimenDay { get; set; }
 
+    /// <summary>Owning user when started with a redeemed invite token; null for shared API-key sessions.</summary>
+    public Guid? CreatedByUserId { get; set; }
+
+    public User? CreatedByUser { get; set; }
+
     public DateTimeOffset StartedAt { get; set; }
 
     public DateTimeOffset? CompletedAt { get; set; }

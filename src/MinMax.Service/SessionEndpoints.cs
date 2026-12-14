@@ -11,11 +11,11 @@ public static class SessionEndpoints
     {
         var sessions = app.MapGroup("/sessions");
 
-        sessions.MapGet("/", async (WorkoutDbContext db, int? limit, CancellationToken cancellationToken) =>
+        sessions.MapGet("/", async (HttpContext http, WorkoutDbContext db, int? limit, CancellationToken cancellationToken) =>
         {
+            var principal = GetPrincipal(http);
             var take = Math.Clamp(limit ?? 20, 1, 100);
-            var items = await db.Sessions
-                .AsNoTracking()
+            var items = await Scope(db.Sessions.AsNoTracking(), principal)
                 .Include(item => item.RegimenDay)!.ThenInclude(day => day!.Regimen)
                 .Include(item => item.Sets)
                 .OrderByDescending(item => item.StartedAt)
@@ -25,10 +25,10 @@ public static class SessionEndpoints
             return Results.Ok(items.Select(ToSummary).ToList());
         });
 
-        sessions.MapGet("/in-progress", async (WorkoutDbContext db, CancellationToken cancellationToken) =>
+        sessions.MapGet("/in-progress", async (HttpContext http, WorkoutDbContext db, CancellationToken cancellationToken) =>
         {
-            var session = await db.Sessions
-                .AsNoTracking()
+            var principal = GetPrincipal(http);
+            var session = await Scope(db.Sessions.AsNoTracking(), principal)
                 .Include(item => item.RegimenDay)!.ThenInclude(day => day!.Regimen)
                 .Include(item => item.Sets)
                     .ThenInclude(set => set.Exercise)
@@ -41,14 +41,21 @@ public static class SessionEndpoints
             return session is null ? Results.NoContent() : Results.Ok(ToDetail(session));
         });
 
-        sessions.MapGet("/{id:guid}", async (Guid id, WorkoutDbContext db, CancellationToken cancellationToken) =>
+        sessions.MapGet("/{id:guid}", async (Guid id, HttpContext http, WorkoutDbContext db, CancellationToken cancellationToken) =>
         {
+            var principal = GetPrincipal(http);
             var session = await LoadSessionAsync(db, id, cancellationToken);
-            return session is null ? Results.NotFound() : Results.Ok(ToDetail(session));
+            if (session is null || !CanAccess(session, principal))
+            {
+                return Results.NotFound();
+            }
+
+            return Results.Ok(ToDetail(session));
         });
 
-        sessions.MapPost("/", async (StartSessionRequest request, WorkoutDbContext db, CancellationToken cancellationToken) =>
+        sessions.MapPost("/", async (StartSessionRequest request, HttpContext http, WorkoutDbContext db, CancellationToken cancellationToken) =>
         {
+            var principal = GetPrincipal(http);
             var day = await db.RegimenDays
                 .Include(item => item.Regimen)
                 .Include(item => item.Exercises)
@@ -65,7 +72,7 @@ public static class SessionEndpoints
                 return Results.BadRequest(new { error = "Day has no prescriptions to run." });
             }
 
-            var existing = await db.Sessions
+            var existing = await Scope(db.Sessions, principal)
                 .Include(item => item.RegimenDay)!.ThenInclude(d => d!.Regimen)
                 .Include(item => item.Sets)
                     .ThenInclude(set => set.Exercise)
@@ -94,6 +101,7 @@ public static class SessionEndpoints
             {
                 Id = Guid.NewGuid(),
                 RegimenDayId = day.Id,
+                CreatedByUserId = principal?.IsUser == true ? principal.UserId : null,
                 StartedAt = now,
                 Status = SessionStatus.InProgress,
                 Notes = TrimOrNull(request.Notes)
@@ -132,14 +140,16 @@ public static class SessionEndpoints
             Guid sessionId,
             Guid setId,
             UpdateSessionSetRequest request,
+            HttpContext http,
             WorkoutDbContext db,
             CancellationToken cancellationToken) =>
         {
+            var principal = GetPrincipal(http);
             var session = await db.Sessions
                 .Include(item => item.Sets)
                 .FirstOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
 
-            if (session is null)
+            if (session is null || !CanAccess(session, principal))
             {
                 return Results.NotFound();
             }
@@ -178,11 +188,13 @@ public static class SessionEndpoints
         sessions.MapPost("/{id:guid}/complete", async (
             Guid id,
             CompleteSessionRequest? request,
+            HttpContext http,
             WorkoutDbContext db,
             CancellationToken cancellationToken) =>
         {
+            var principal = GetPrincipal(http);
             var session = await db.Sessions.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
-            if (session is null)
+            if (session is null || !CanAccess(session, principal))
             {
                 return Results.NotFound();
             }
@@ -204,10 +216,11 @@ public static class SessionEndpoints
             return Results.Ok(ToDetail(detail!));
         });
 
-        sessions.MapPost("/{id:guid}/abandon", async (Guid id, WorkoutDbContext db, CancellationToken cancellationToken) =>
+        sessions.MapPost("/{id:guid}/abandon", async (Guid id, HttpContext http, WorkoutDbContext db, CancellationToken cancellationToken) =>
         {
+            var principal = GetPrincipal(http);
             var session = await db.Sessions.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
-            if (session is null)
+            if (session is null || !CanAccess(session, principal))
             {
                 return Results.NotFound();
             }
@@ -227,18 +240,27 @@ public static class SessionEndpoints
 
         app.MapGet("/exercises/{id:guid}/last-performance", async (
             Guid id,
+            HttpContext http,
             WorkoutDbContext db,
             CancellationToken cancellationToken) =>
         {
+            var principal = GetPrincipal(http);
             var exercise = await db.Exercises.AsNoTracking().FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
             if (exercise is null)
             {
                 return Results.NotFound();
             }
 
-            var lastSessionId = await db.SessionSets
+            var setsQuery = db.SessionSets
                 .AsNoTracking()
-                .Where(item => item.ExerciseId == id && (item.Completed || item.Skipped))
+                .Where(item => item.ExerciseId == id && (item.Completed || item.Skipped));
+
+            if (principal?.IsUser == true && principal.UserId is Guid userId)
+            {
+                setsQuery = setsQuery.Where(item => item.Session.CreatedByUserId == userId);
+            }
+
+            var lastSessionId = await setsQuery
                 .OrderByDescending(item => item.LoggedAt)
                 .Select(item => (Guid?)item.SessionId)
                 .FirstOrDefaultAsync(cancellationToken);
@@ -265,6 +287,30 @@ public static class SessionEndpoints
         });
     }
 
+    private static AuthPrincipal? GetPrincipal(HttpContext http) =>
+        http.Items[AuthPrincipal.HttpContextItemKey] as AuthPrincipal;
+
+    private static IQueryable<Session> Scope(IQueryable<Session> query, AuthPrincipal? principal)
+    {
+        if (principal?.IsUser == true && principal.UserId is Guid userId)
+        {
+            return query.Where(item => item.CreatedByUserId == userId);
+        }
+
+        // Shared API key (or missing principal) sees household-wide sessions.
+        return query;
+    }
+
+    private static bool CanAccess(Session session, AuthPrincipal? principal)
+    {
+        if (principal?.IsUser != true)
+        {
+            return true;
+        }
+
+        return session.CreatedByUserId == principal.UserId;
+    }
+
     private static async Task<Session?> LoadSessionAsync(WorkoutDbContext db, Guid id, CancellationToken cancellationToken) =>
         await db.Sessions
             .AsNoTracking()
@@ -282,6 +328,7 @@ public static class SessionEndpoints
             session.RegimenDay?.Name,
             session.RegimenDay?.RegimenId,
             session.RegimenDay?.Regimen?.Name,
+            session.CreatedByUserId,
             session.StartedAt,
             session.CompletedAt,
             session.Status,
@@ -302,6 +349,7 @@ public static class SessionEndpoints
             session.RegimenDay?.Name,
             session.RegimenDay?.RegimenId,
             session.RegimenDay?.Regimen?.Name,
+            session.CreatedByUserId,
             session.StartedAt,
             session.CompletedAt,
             session.Status,

@@ -91,6 +91,11 @@ public sealed class WorkoutDbContext : DbContext
                 .WithMany(day => day.Sessions)
                 .HasForeignKey(item => item.RegimenDayId)
                 .OnDelete(DeleteBehavior.SetNull);
+            session.HasOne(item => item.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(item => item.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+            session.HasIndex(item => new { item.CreatedByUserId, item.Status });
             session.HasMany(item => item.Sets)
                 .WithOne(set => set.Session)
                 .HasForeignKey(set => set.SessionId)
