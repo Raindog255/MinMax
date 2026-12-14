@@ -388,6 +388,11 @@ input, textarea, select {
     margin-top: 1.25rem;
 }
 
+.install-hint {
+    margin-top: 1rem;
+    max-width: 36rem;
+}
+
 .blank-overlay {
     position: fixed;
     inset: 0;

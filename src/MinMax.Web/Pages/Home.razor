@@ -1,4 +1,5 @@
 ﻿@page "/"
+@inject PwaInstallService Pwa
 
 <PageTitle>MinMax</PageTitle>
 
@@ -10,5 +11,47 @@
         <a class="btn primary" href="workout">Start workout</a>
         <a class="btn" href="regimens">Regimens</a>
         <a class="btn" href="exercises">Exercises</a>
+        @if (_canInstall)
+        {
+            <button class="btn" type="button" @onclick="InstallAsync">Install app</button>
+        }
     </div>
+    @if (_standalone)
+    {
+        <p class="muted">Running as installed app.</p>
+    }
+    else if (_ready && !_canInstall)
+    {
+        <p class="muted install-hint">On Android Chrome: menu → <strong>Install app</strong> / <strong>Add to Home screen</strong> (needs the site open over localhost or HTTPS with the service worker registered).</p>
+    }
 </section>
+
+@code {
+    private bool _canInstall;
+    private bool _standalone;
+    private bool _ready;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        await Pwa.InitializeAsync(async canInstall =>
+        {
+            _canInstall = canInstall;
+            await InvokeAsync(StateHasChanged);
+        });
+        _canInstall = Pwa.CanInstall;
+        _standalone = Pwa.IsStandalone;
+        _ready = true;
+        StateHasChanged();
+    }
+
+    private async Task InstallAsync()
+    {
+        await Pwa.PromptAsync();
+        _canInstall = Pwa.CanInstall;
+    }
+}

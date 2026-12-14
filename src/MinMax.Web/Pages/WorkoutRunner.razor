@@ -316,6 +316,11 @@ else
         {
             _error = ex.Message;
             _inProgress = await Api.GetInProgressSessionAsync();
+            if (_inProgress is not null && SessionId is null)
+            {
+                // Stay on picker so Resume is visible after a conflict.
+                Session = null;
+            }
         }
         finally
         {

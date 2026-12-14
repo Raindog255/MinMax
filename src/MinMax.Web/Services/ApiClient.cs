@@ -142,8 +142,8 @@ public sealed class ApiClient
         var response = await _http.PostAsJsonAsync("sessions", request);
         if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
         {
-            var body = await response.Content.ReadAsStringAsync();
-            throw new InvalidOperationException(body);
+            throw new InvalidOperationException(
+                "Another workout is already in progress. Resume it from the Workout page, or abandon it first.");
         }
 
         response.EnsureSuccessStatusCode();
