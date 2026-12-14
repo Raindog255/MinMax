@@ -101,8 +101,18 @@ dotnet publish src/MinMax.Web -c Release -o artifacts/web
 - `POST /invites/redeem` is **public** — body `{ "code", "displayName" }` returns a one-time user `accessToken`
 - Subsequent API calls accept either the shared `Service:ApiKey` **or** a redeemed user bearer token
 - UI: **Invites** (create/list) and **Join** (`/join/{code}`)
-- Data is still shared household (no tenant isolation yet) — this is an identity stub only
+- Regimens/exercises stay household-shared; **sessions are scoped per redeemed user** (API key still sees all)
 - WASM stores a redeemed token in `localStorage` (`minmax.userAccessToken`) and prefers it over `Api:Key`
+
+### Sample seed
+
+With the API running:
+
+```powershell
+.\scripts\seed-sample.ps1
+```
+
+Creates sample exercises + a Push / Pull / Legs regimen (skips if the regimen already exists).
 
 ### CI
 

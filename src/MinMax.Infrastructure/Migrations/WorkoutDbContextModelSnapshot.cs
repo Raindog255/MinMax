@@ -256,6 +256,9 @@ namespace MinMax.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -274,6 +277,8 @@ namespace MinMax.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("RegimenDayId");
+
+                    b.HasIndex("CreatedByUserId", "Status");
 
                     b.ToTable("sessions", (string)null);
                 });
@@ -418,10 +423,17 @@ namespace MinMax.Infrastructure.Migrations
 
             modelBuilder.Entity("MinMax.Infrastructure.Entities.Session", b =>
                 {
+                    b.HasOne("MinMax.Infrastructure.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("MinMax.Infrastructure.Entities.RegimenDay", "RegimenDay")
                         .WithMany("Sessions")
                         .HasForeignKey("RegimenDayId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
 
                     b.Navigation("RegimenDay");
                 });

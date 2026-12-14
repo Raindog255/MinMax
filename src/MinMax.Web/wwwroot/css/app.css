@@ -449,5 +449,64 @@ body.minmax-blank {
         display: grid;
         grid-template-columns: 1fr;
     }
+
+    /* Phone runner: more tap room, sticky rest cue, hide chrome while active */
+    html.minmax-workout-active .sidebar,
+    html.minmax-workout-active .page > .sidebar {
+        display: none;
+    }
+
+    html.minmax-workout-active .page {
+        flex-direction: column;
+    }
+
+    html.minmax-workout-active main {
+        margin-left: 0 !important;
+        width: 100%;
+    }
+
+    html.minmax-workout-active .top-row {
+        display: none;
+    }
+
+    html.minmax-workout-active .content {
+        padding: 0.75rem max(0.75rem, env(safe-area-inset-right))
+            max(1rem, env(safe-area-inset-bottom))
+            max(0.75rem, env(safe-area-inset-left));
+    }
+
+    .rest-timer {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        margin-top: 0;
+    }
+
+    .start-day,
+    .btn.large,
+    .big-actions .large {
+        min-height: 3.4rem;
+        font-size: 1.1rem;
+    }
+
+    .log-grid input {
+        font-size: 1.25rem;
+        min-height: 3rem;
+        padding: 0.85rem 0.7rem;
+    }
+
+    .set-card {
+        padding: 1rem 0.85rem 1.25rem;
+    }
+
+    .runner-top .actions {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .runner-top .actions .btn {
+        min-height: 2.75rem;
+    }
 }
 
