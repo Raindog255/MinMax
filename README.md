@@ -3,7 +3,8 @@
 Personal workout regimen designer + phone runner. ASP.NET Core 8 API + Blazor WASM PWA against Postgres.
 
 Phase 1: exercise library and regimen designer.  
-Phase 2: phone workout runner (set logging, rest timer, wake lock, rest cues, resume, history) + Android Add to Home Screen.
+Phase 2: phone workout runner (set logging, rest timer, wake lock, rest cues, resume, history) + Android Add to Home Screen.  
+Also: invite-link auth foundation + GitHub Actions CI.
 
 ## Prerequisites
 
@@ -63,9 +64,9 @@ dotnet run --project src/MinMax.Web
 ```
 
 - API: http://localhost:5080 (Swagger in Development; `/health` is open)
-- UI: http://localhost:5081 → **Workout**, **History**, **Settings**
+- UI: http://localhost:5081 → **Workout**, **History**, **Settings**, **Invites**
 
-Auth header for API calls:
+Auth header for API calls (shared household key — still the default local Luke path):
 
 ```http
 Authorization: Bearer minmax-dev-key-change-me
@@ -93,6 +94,19 @@ Published static host (optional):
 dotnet publish src/MinMax.Web -c Release -o artifacts/web
 # serve artifacts/web/wwwroot (or the publish output) behind HTTPS; keep API reachable
 ```
+
+### Invite-link auth (siblings later)
+
+- `POST /invites` (authenticated) creates a redeem code
+- `POST /invites/redeem` is **public** — body `{ "code", "displayName" }` returns a one-time user `accessToken`
+- Subsequent API calls accept either the shared `Service:ApiKey` **or** a redeemed user bearer token
+- UI: **Invites** (create/list) and **Join** (`/join/{code}`)
+- Data is still shared household (no tenant isolation yet) — this is an identity stub only
+- WASM stores a redeemed token in `localStorage` (`minmax.userAccessToken`) and prefers it over `Api:Key`
+
+### CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs `dotnet restore` / `build` / `test` on pushes and PRs to `main`.
 
 ## Phase 2 runner features
 

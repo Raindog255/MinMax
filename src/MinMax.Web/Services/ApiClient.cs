@@ -183,4 +183,39 @@ public sealed class ApiClient
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<AppSettingsDto>();
     }
+
+    public Task<MeDto?> GetMeAsync() =>
+        _http.GetFromJsonAsync<MeDto>("me");
+
+    public Task<List<UserDto>?> GetUsersAsync() =>
+        _http.GetFromJsonAsync<List<UserDto>>("users");
+
+    public Task<List<InviteDto>?> GetInvitesAsync() =>
+        _http.GetFromJsonAsync<List<InviteDto>>("invites");
+
+    public async Task<InviteDto?> CreateInviteAsync(CreateInviteRequest request)
+    {
+        var response = await _http.PostAsJsonAsync("invites", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<InviteDto>();
+    }
+
+    public async Task<RedeemInviteResponse?> RedeemInviteAsync(RedeemInviteRequest request)
+    {
+        // Redeem is public — use a throwaway client without the API key handler.
+        using var client = new HttpClient { BaseAddress = _http.BaseAddress };
+        var response = await client.PostAsJsonAsync("invites/redeem", request);
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            throw new InvalidOperationException("Invite already redeemed.");
+        }
+
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            throw new InvalidOperationException("Invite not found.");
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RedeemInviteResponse>();
+    }
 }

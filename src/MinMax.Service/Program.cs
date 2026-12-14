@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MinMax.Application;
 using MinMax.Infrastructure;
 using MinMax.Service;
 
@@ -33,19 +34,60 @@ if (app.Environment.IsDevelopment())
 
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path.StartsWithSegments("/health")
-        || context.Request.Path.StartsWithSegments("/swagger"))
+    var path = context.Request.Path;
+    if (path.StartsWithSegments("/health")
+        || path.StartsWithSegments("/swagger")
+        || path.Equals("/invites/redeem", StringComparison.OrdinalIgnoreCase))
     {
         await next();
         return;
     }
 
-    if (string.IsNullOrWhiteSpace(apiKey)
-        || context.Request.Headers.Authorization != $"Bearer {apiKey}")
+    var authorization = context.Request.Headers.Authorization.ToString();
+    if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         return;
     }
+
+    var token = authorization["Bearer ".Length..].Trim();
+    if (string.IsNullOrWhiteSpace(token))
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
+    }
+
+    // Shared household API key remains the local Luke path.
+    if (!string.IsNullOrWhiteSpace(apiKey)
+        && string.Equals(token, apiKey, StringComparison.Ordinal))
+    {
+        context.Items[AuthPrincipal.HttpContextItemKey] = new AuthPrincipal
+        {
+            Kind = AuthKinds.ApiKey,
+            DisplayName = "Local admin"
+        };
+        await next();
+        return;
+    }
+
+    var db = context.RequestServices.GetRequiredService<WorkoutDbContext>();
+    var hash = AuthTokens.HashToken(token);
+    var user = await db.Users.FirstOrDefaultAsync(item => item.AccessTokenHash == hash && item.IsActive);
+    if (user is null)
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
+    }
+
+    user.LastSeenAt = DateTimeOffset.UtcNow;
+    await db.SaveChangesAsync();
+
+    context.Items[AuthPrincipal.HttpContextItemKey] = new AuthPrincipal
+    {
+        Kind = AuthKinds.User,
+        UserId = user.Id,
+        DisplayName = user.DisplayName
+    };
 
     await next();
 });
@@ -56,6 +98,7 @@ ExerciseEndpoints.Map(app);
 RegimenEndpoints.Map(app);
 SessionEndpoints.Map(app);
 SettingsEndpoints.Map(app);
+InviteEndpoints.Map(app);
 
 using (var scope = app.Services.CreateScope())
 {
