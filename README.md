@@ -64,7 +64,7 @@ dotnet run --project src/MinMax.Web
 ```
 
 - API: http://localhost:5080 (Swagger in Development; `/health` is open)
-- UI: http://localhost:5081 → **Workout**, **History**, **Settings**, **Invites**
+- UI: http://localhost:5081 → **Workout**, **History**, **Progress**, **Settings**, **Invites**
 
 Auth header for API calls (shared household key — still the default local Luke path):
 
@@ -128,6 +128,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `dotnet restore` / `build` / `t
 - **Rest-end cues**: vibrate / sound / both / silent (Settings)
 - **Resume** in-progress session after refresh (API + `localStorage`)
 - **History**: recent sessions + expandable set detail; last weights shown on the current exercise
+- **Progress**: Chart.js charts for session volume and per-exercise weight/reps (`GET /progress`, exercise + date filters). Exercise `muscle_group` is already on the designer for a later heatmap.
 - **PWA**: installable standalone shell on Android Chrome
 
 ### Platform notes (Android first)

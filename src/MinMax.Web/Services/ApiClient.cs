@@ -174,6 +174,28 @@ public sealed class ApiClient
     public Task<ExerciseLastPerformanceDto?> GetLastPerformanceAsync(Guid exerciseId) =>
         _http.GetFromJsonAsync<ExerciseLastPerformanceDto>($"exercises/{exerciseId}/last-performance");
 
+    public Task<ProgressDto?> GetProgressAsync(Guid? exerciseId = null, DateTimeOffset? from = null, DateTimeOffset? to = null)
+    {
+        var query = new List<string>();
+        if (exerciseId is Guid id)
+        {
+            query.Add($"exerciseId={id}");
+        }
+
+        if (from is DateTimeOffset fromValue)
+        {
+            query.Add($"from={Uri.EscapeDataString(fromValue.ToString("o"))}");
+        }
+
+        if (to is DateTimeOffset toValue)
+        {
+            query.Add($"to={Uri.EscapeDataString(toValue.ToString("o"))}");
+        }
+
+        var path = query.Count == 0 ? "progress" : $"progress?{string.Join("&", query)}";
+        return _http.GetFromJsonAsync<ProgressDto>(path);
+    }
+
     public Task<AppSettingsDto?> GetSettingsAsync() =>
         _http.GetFromJsonAsync<AppSettingsDto>("settings");
 

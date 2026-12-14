@@ -1,0 +1,234 @@
+@page "/progress"
+@using MinMax.Application.Contracts
+@inject ApiClient Api
+@inject ChartService Charts
+@implements IAsyncDisposable
+
+<PageTitle>Progress · MinMax</PageTitle>
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Progress</p>
+        <h1>Charts</h1>
+        <p class="lede">Session volume and per-exercise weight/reps from your logged history.</p>
+    </div>
+    <div class="actions">
+        <a class="btn" href="history">History</a>
+        <a class="btn primary" href="workout">Workout</a>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <p class="error">@_error</p>
+}
+
+<section class="panel">
+    <h2>Filters</h2>
+    <div class="grid three">
+        <label>
+            Exercise
+            <select @bind="_selectedExerciseId" @bind:after="OnFilterChangedAsync">
+                @if (_progress?.Exercises is { Count: > 0 } exercises)
+                {
+                    @foreach (var exercise in exercises)
+                    {
+                        <option value="@exercise.Id">
+                            @exercise.Name@(string.IsNullOrWhiteSpace(exercise.MuscleGroup) ? "" : $" · {exercise.MuscleGroup}")
+                        </option>
+                    }
+                }
+                else
+                {
+                    <option value="">No logged exercises</option>
+                }
+            </select>
+        </label>
+        <label>
+            From
+            <InputDate @bind-Value="_fromDate" @bind-Value:after="OnFilterChangedAsync" />
+        </label>
+        <label>
+            To
+            <InputDate @bind-Value="_toDate" @bind-Value:after="OnFilterChangedAsync" />
+        </label>
+    </div>
+    <div class="actions">
+        <button class="btn" type="button" @onclick="ClearDatesAsync" disabled="@(_fromDate is null && _toDate is null)">Clear dates</button>
+        <button class="btn primary" type="button" @onclick="ReloadAsync" disabled="@_busy">Refresh</button>
+    </div>
+</section>
+
+@if (_busy && _progress is null)
+{
+    <p>Loading…</p>
+}
+else if (_progress is not null)
+{
+    <section class="panel">
+        <h2>Session volume</h2>
+        <p class="muted">Sum of completed sets × reps × weight (lbs) per session.</p>
+        @if (_progress.SessionVolume.Count == 0)
+        {
+            <p class="muted">No completed sets in this range.</p>
+        }
+        else
+        {
+            <div class="chart-wrap">
+                <canvas id="session-volume-chart" aria-label="Session volume over time"></canvas>
+            </div>
+        }
+    </section>
+
+    <section class="panel">
+        <h2>Exercise trend</h2>
+        <p class="muted">
+            @if (_progress.SelectedExerciseId is Guid)
+            {
+                var selected = _progress.Exercises.FirstOrDefault(item => item.Id == _progress.SelectedExerciseId);
+                <text>Max/avg weight and total reps for @(selected?.Name ?? "exercise") over time.</text>
+            }
+            else
+            {
+                <text>Pick an exercise with logged sets to see weight and reps trends.</text>
+            }
+        </p>
+        @if (_progress.ExerciseTrend.Count == 0)
+        {
+            <p class="muted">No trend points for this exercise in range.</p>
+        }
+        else
+        {
+            <div class="chart-wrap">
+                <canvas id="exercise-trend-chart" aria-label="Exercise weight and reps over time"></canvas>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private ProgressDto? _progress;
+    private string _selectedExerciseId = string.Empty;
+    private DateTime? _fromDate;
+    private DateTime? _toDate;
+    private string? _error;
+    private bool _busy;
+    private bool _chartsDirty;
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_chartsDirty || _progress is null)
+        {
+            return;
+        }
+
+        _chartsDirty = false;
+        await RenderChartsAsync();
+    }
+
+    private async Task OnFilterChangedAsync() => await ReloadAsync();
+
+    private async Task ClearDatesAsync()
+    {
+        _fromDate = null;
+        _toDate = null;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            Guid? exerciseId = Guid.TryParse(_selectedExerciseId, out var parsed) ? parsed : null;
+            DateTimeOffset? from = _fromDate is DateTime fromLocal
+                ? new DateTimeOffset(DateTime.SpecifyKind(fromLocal.Date, DateTimeKind.Local))
+                : null;
+            DateTimeOffset? to = _toDate is DateTime toLocal
+                ? new DateTimeOffset(DateTime.SpecifyKind(toLocal.Date.AddDays(1).AddTicks(-1), DateTimeKind.Local))
+                : null;
+
+            _progress = await Api.GetProgressAsync(exerciseId, from, to);
+            if (_progress?.SelectedExerciseId is Guid selected)
+            {
+                _selectedExerciseId = selected.ToString();
+            }
+
+            _chartsDirty = true;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _progress = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RenderChartsAsync()
+    {
+        if (_progress is null)
+        {
+            return;
+        }
+
+        await Charts.DestroyAllAsync();
+
+        if (_progress.SessionVolume.Count > 0)
+        {
+            var labels = _progress.SessionVolume
+                .Select(point => point.Date.ToLocalTime().ToString("MMM d"))
+                .ToList();
+            var volumes = _progress.SessionVolume
+                .Select(point => (decimal?)point.Volume)
+                .ToList();
+
+            await Charts.RenderLineAsync(
+                "session-volume-chart",
+                labels,
+                [
+                    new ChartDataset(
+                        "Volume (lbs)",
+                        volumes,
+                        "#0f6e56",
+                        "rgba(15, 110, 86, 0.12)",
+                        Fill: true)
+                ],
+                "Volume");
+        }
+
+        if (_progress.ExerciseTrend.Count > 0)
+        {
+            var labels = _progress.ExerciseTrend
+                .Select(point => point.Date.ToLocalTime().ToString("MMM d"))
+                .ToList();
+            var maxWeights = _progress.ExerciseTrend
+                .Select(point => point.MaxWeight)
+                .ToList();
+            var avgWeights = _progress.ExerciseTrend
+                .Select(point => point.AvgWeight)
+                .ToList();
+            var totalReps = _progress.ExerciseTrend
+                .Select(point => (decimal?)point.TotalReps)
+                .ToList();
+
+            await Charts.RenderLineAsync(
+                "exercise-trend-chart",
+                labels,
+                [
+                    new ChartDataset("Max weight", maxWeights, "#0f6e56"),
+                    new ChartDataset("Avg weight", avgWeights, "#3d8b74"),
+                    new ChartDataset("Total reps", totalReps, "#5b6b7c", Tension: 0.2, YAxisId: "y1")
+                ],
+                "Weight (lbs)",
+                "Reps");
+        }
+    }
+
+    public async ValueTask DisposeAsync() => await Charts.DestroyAllAsync();
+}
