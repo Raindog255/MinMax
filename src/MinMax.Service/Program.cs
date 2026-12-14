@@ -13,12 +13,25 @@ if (string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddWorkoutData(connectionString);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+
+// Home / LAN phone access: open CORS by default (Bearer auth, no cookies).
+// Optional Service:Cors:AllowedOrigins (string array) tightens to listed origins.
+var corsOrigins = builder.Configuration.GetSection("Service:Cors:AllowedOrigins").Get<string[]>()
+    ?? Array.Empty<string>();
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
-        policy.AllowAnyHeader()
-            .AllowAnyMethod()
-            .AllowAnyOrigin());
+    {
+        policy.AllowAnyHeader().AllowAnyMethod();
+        if (corsOrigins.Length > 0)
+        {
+            policy.WithOrigins(corsOrigins);
+        }
+        else
+        {
+            policy.AllowAnyOrigin();
+        }
+    });
 });
 
 var app = builder.Build();

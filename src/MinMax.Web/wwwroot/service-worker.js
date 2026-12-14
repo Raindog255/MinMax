@@ -1,11 +1,12 @@
-// Development service worker: cache a small set of static shell assets for offline reopen,
-// but keep app code/network-first so local edits still show up after refresh.
+// Development service worker: cache shell + Blazor framework assets for offline reopen.
+// Network-first so local rebuilds still win when online. API calls are never cached.
 const STATIC_CACHE = 'minmax-static-v2';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/app.css',
+  './css/bootstrap/bootstrap.min.css',
   './favicon.png',
   './icon-192.png',
   './icon-512.png',
@@ -14,7 +15,8 @@ const STATIC_ASSETS = [
   './js/lib/chart.umd.min.js',
   './js/charts.js',
   './js/workoutRunner.js',
-  './js/pwaInstall.js'
+  './js/pwaInstall.js',
+  './appsettings.json'
 ];
 
 self.addEventListener('install', event => {
@@ -29,7 +31,11 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key.startsWith('minmax-static-') && key !== STATIC_CACHE).map(key => caches.delete(key)));
+    await Promise.all(
+      keys
+        .filter(key => key.startsWith('minmax-static-') && key !== STATIC_CACHE)
+        .map(key => caches.delete(key))
+    );
     await self.clients.claim();
   })());
 });
@@ -41,10 +47,27 @@ self.addEventListener('fetch', event => {
   }
 
   const url = new URL(request.url);
-  const isStatic = STATIC_ASSETS.some(asset => url.pathname.endsWith(asset.replace('./', '/')))
-    || url.pathname.endsWith('.png')
-    || url.pathname.endsWith('.webmanifest')
-    || url.pathname.endsWith('/css/app.css');
+  if (url.origin !== self.location.origin) {
+    // Cross-origin (API on :5080): network only — no offline API.
+    return;
+  }
+
+  const path = url.pathname;
+  const isNavigation = request.mode === 'navigate';
+  const isFramework = path.includes('/_framework/');
+  const isStatic =
+    isNavigation
+    || isFramework
+    || STATIC_ASSETS.some(asset => path.endsWith(asset.replace('./', '/')))
+    || path.endsWith('.png')
+    || path.endsWith('.webmanifest')
+    || path.endsWith('.css')
+    || path.endsWith('.js')
+    || path.endsWith('.wasm')
+    || path.endsWith('.dll')
+    || path.endsWith('.json')
+    || path.endsWith('.woff')
+    || path.endsWith('.woff2');
 
   if (!isStatic) {
     event.respondWith(fetch(request));
@@ -52,11 +75,14 @@ self.addEventListener('fetch', event => {
   }
 
   event.respondWith((async () => {
-    const cached = await caches.match(request);
+    const cacheKey = isNavigation ? './index.html' : request;
+    const cached = await caches.match(cacheKey);
     try {
       const fresh = await fetch(request);
-      const cache = await caches.open(STATIC_CACHE);
-      cache.put(request, fresh.clone());
+      if (fresh.ok) {
+        const cache = await caches.open(STATIC_CACHE);
+        cache.put(cacheKey, fresh.clone());
+      }
       return fresh;
     } catch {
       if (cached) {
