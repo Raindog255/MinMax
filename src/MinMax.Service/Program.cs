@@ -54,6 +54,8 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/preferences", () => Results.Ok(new { weightUnit = MinMax.Application.Preferences.DefaultWeightUnit }));
 ExerciseEndpoints.Map(app);
 RegimenEndpoints.Map(app);
+SessionEndpoints.Map(app);
+SettingsEndpoints.Map(app);
 
 using (var scope = app.Services.CreateScope())
 {
