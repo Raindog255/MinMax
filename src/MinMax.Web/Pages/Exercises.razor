@@ -5,7 +5,7 @@
 <PageTitle>Exercises · MinMax</PageTitle>
 
 <h1>Exercise library</h1>
-<p class="lede">Manage the movements you prescribe into regimens. Weights default to lbs.</p>
+<p class="lede">Manage movements and map them to heatmap muscle regions (primary / secondary + activation).</p>
 
 @if (!string.IsNullOrWhiteSpace(_error))
 {
@@ -21,8 +21,8 @@
                 <InputText @bind-Value="_form.Name" required />
             </label>
             <label>
-                Muscle group
-                <InputText @bind-Value="_form.MuscleGroup" />
+                Coarse muscle label
+                <InputText @bind-Value="_form.MuscleGroup" placeholder="Chest / Back / Legs…" />
             </label>
             <label>
                 Default rest (seconds)
@@ -33,6 +33,41 @@
                 <InputTextArea @bind-Value="_form.Notes" rows="2" />
             </label>
         </div>
+
+        <h3 class="subhead">Heatmap muscles</h3>
+        <p class="muted">Pick one primary and up to four secondaries. Activation defaults to 1.0 / 0.35.</p>
+        @if (_muscleGroups is null)
+        {
+            <p class="muted">Loading muscle groups…</p>
+        }
+        else
+        {
+            <div class="muscle-map">
+                @foreach (var group in _muscleGroups)
+                {
+                    var row = _form.MuscleRows.FirstOrDefault(item => item.MuscleGroupId == group.Id);
+                    var selected = row is not null;
+                    <div class="muscle-map-row">
+                        <label class="muscle-check">
+                            <input type="checkbox" checked="@selected" @onchange="e => ToggleMuscle(group, (bool)(e.Value ?? false))" />
+                            <span>@group.Name <span class="muted">(@group.BodyView)</span></span>
+                        </label>
+                        @if (selected && row is not null)
+                        {
+                            <select @bind="row.Role" @bind:after="() => OnRoleChanged(row)">
+                                <option value="primary">Primary</option>
+                                <option value="secondary">Secondary</option>
+                            </select>
+                            <label class="activation">
+                                Act
+                                <InputNumber @bind-Value="row.Activation" step="0.05" min="0" max="1" />
+                            </label>
+                        }
+                    </div>
+                }
+            </div>
+        }
+
         <div class="actions">
             <button class="btn primary" type="submit" disabled="@_busy">Save</button>
             @if (EditingId is not null)
@@ -58,6 +93,7 @@ else
             <tr>
                 <th>Name</th>
                 <th>Muscle</th>
+                <th>Heatmap map</th>
                 <th>Rest</th>
                 <th></th>
             </tr>
@@ -74,6 +110,17 @@ else
                         }
                     </td>
                     <td>@(item.MuscleGroup ?? "—")</td>
+                    <td>
+                        @if (item.Muscles.Count == 0)
+                        {
+                            <span class="muted">Unmapped</span>
+                        }
+                        else
+                        {
+                            @string.Join(", ", item.Muscles.Select(m =>
+                                $"{m.Name}{(m.Role == "primary" ? "*" : "")} {m.Activation:0.##}"))
+                        }
+                    </td>
                     <td>@(item.DefaultRestSeconds?.ToString() ?? "—")</td>
                     <td class="row-actions">
                         <button class="btn link" type="button" @onclick="() => StartEdit(item)">Edit</button>
@@ -87,12 +134,26 @@ else
 
 @code {
     private List<ExerciseDto>? _items;
+    private List<MuscleGroupDto>? _muscleGroups;
     private ExerciseForm _form = new();
     private Guid? EditingId;
     private bool _busy;
     private string? _error;
 
-    protected override async Task OnInitializedAsync() => await ReloadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _muscleGroups = await Api.GetMuscleGroupsAsync() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _muscleGroups = [];
+        }
+
+        await ReloadAsync();
+    }
 
     private async Task ReloadAsync()
     {
@@ -116,7 +177,15 @@ else
             Name = item.Name,
             Notes = item.Notes,
             MuscleGroup = item.MuscleGroup,
-            DefaultRestSeconds = item.DefaultRestSeconds
+            DefaultRestSeconds = item.DefaultRestSeconds,
+            MuscleRows = item.Muscles
+                .Select(m => new MuscleRow
+                {
+                    MuscleGroupId = m.MuscleGroupId,
+                    Role = m.Role,
+                    Activation = m.Activation
+                })
+                .ToList()
         };
     }
 
@@ -126,19 +195,78 @@ else
         _form = new();
     }
 
+    private void ToggleMuscle(MuscleGroupDto group, bool selected)
+    {
+        var existing = _form.MuscleRows.FirstOrDefault(item => item.MuscleGroupId == group.Id);
+        if (selected)
+        {
+            if (existing is not null)
+            {
+                return;
+            }
+
+            var hasPrimary = _form.MuscleRows.Any(item => item.Role == "primary");
+            _form.MuscleRows.Add(new MuscleRow
+            {
+                MuscleGroupId = group.Id,
+                Role = hasPrimary ? "secondary" : "primary",
+                Activation = hasPrimary ? 0.35m : 1.0m
+            });
+        }
+        else if (existing is not null)
+        {
+            _form.MuscleRows.Remove(existing);
+        }
+    }
+
+    private void OnRoleChanged(MuscleRow row)
+    {
+        if (row.Role == "primary")
+        {
+            foreach (var other in _form.MuscleRows.Where(item => item != row && item.Role == "primary"))
+            {
+                other.Role = "secondary";
+                if (other.Activation >= 1.0m)
+                {
+                    other.Activation = 0.35m;
+                }
+            }
+
+            if (row.Activation < 0.5m)
+            {
+                row.Activation = 1.0m;
+            }
+        }
+        else if (row.Activation >= 1.0m)
+        {
+            row.Activation = 0.35m;
+        }
+    }
+
     private async Task SaveAsync()
     {
         _busy = true;
         _error = null;
         try
         {
+            if (_form.MuscleRows.Count > 0 && !_form.MuscleRows.Any(item => item.Role == "primary"))
+            {
+                _error = "Select one primary muscle for the heatmap map.";
+                return;
+            }
+
+            var muscles = _form.MuscleRows
+                .Select(item => new ExerciseMuscleInput(item.MuscleGroupId, item.Role, item.Activation))
+                .ToList();
+
             if (EditingId is Guid id)
             {
                 await Api.UpdateExerciseAsync(id, new UpdateExerciseRequest(
                     _form.Name,
                     _form.Notes,
                     _form.DefaultRestSeconds,
-                    _form.MuscleGroup));
+                    _form.MuscleGroup,
+                    muscles));
             }
             else
             {
@@ -146,7 +274,8 @@ else
                     _form.Name,
                     _form.Notes,
                     _form.DefaultRestSeconds,
-                    _form.MuscleGroup));
+                    _form.MuscleGroup,
+                    muscles));
             }
 
             CancelEdit();
@@ -187,5 +316,13 @@ else
         public string? Notes { get; set; }
         public string? MuscleGroup { get; set; }
         public int? DefaultRestSeconds { get; set; }
+        public List<MuscleRow> MuscleRows { get; set; } = [];
+    }
+
+    private sealed class MuscleRow
+    {
+        public Guid MuscleGroupId { get; set; }
+        public string Role { get; set; } = "primary";
+        public decimal Activation { get; set; } = 1.0m;
     }
 }

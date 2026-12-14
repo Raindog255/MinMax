@@ -150,11 +150,14 @@ dotnet publish src/MinMax.Web -c Release -o artifacts/web
 - Regimens/exercises stay household-shared; **sessions are scoped per redeemed user** (API key still sees all)
 - WASM stores a redeemed token in `localStorage` (`minmax.userAccessToken`) and prefers it over `Api:Key`
 
-### Muscle groups (heatmap prep)
+### Muscle heatmap
 
-- `GET /muscle-groups` — seeded taxonomy (`muscle_groups` table; ~18 front/back regions)
-- `exercise_muscles` junction exists for primary/secondary mappings (empty until curated)
-- Legacy `exercises.muscle_group` string stays for charts/filters — unchanged
+- `GET /muscle-groups` — seeded taxonomy (~18 front/back regions)
+- Exercise designer maps `exercise_muscles` (one primary + up to 4 secondaries, activation 0–1)
+- `PUT /exercises/{id}/muscles` replaces mappings; create/update exercise also accept `muscles`
+- `GET /progress/muscle-heat?asOf=` — intensities from recent completed sets (volume × RPE × %1RM × activation, **48h** exponential fade, 14-day lookback, BW proxy 100 lbs)
+- Blazor **Heatmap** page: front/back SVG regions colored by intensity; tap a region for recent contributors
+- Legacy `exercises.muscle_group` string stays for charts/filters
 
 ### Sample seed
 
@@ -164,7 +167,7 @@ With the API running:
 .\scripts\seed-sample.ps1
 ```
 
-Creates sample exercises + a Push / Pull / Legs regimen (skips if the regimen already exists).
+Creates sample exercises (with muscle maps) + a Push / Pull / Legs regimen (skips regimen create if it already exists; always refreshes exercise muscle maps).
 
 ### CI
 
@@ -180,7 +183,8 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `dotnet restore` / `build` / `t
 - **Rest-end cues**: vibrate / sound / both / silent (Settings)
 - **Resume** in-progress session after refresh (API + `localStorage`)
 - **History**: recent sessions + expandable set detail; last weights shown on the current exercise
-- **Progress**: Chart.js charts for session volume and per-exercise weight/reps (`GET /progress`, exercise + date filters). Exercise `muscle_group` is already on the designer for a later heatmap.
+- **Progress**: Chart.js charts for session volume and per-exercise weight/reps (`GET /progress`, exercise + date filters)
+- **Heatmap**: front/back body regions from `GET /progress/muscle-heat`
 - **PWA**: installable standalone shell on Android Chrome
 
 ### Platform notes (Android first)

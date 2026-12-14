@@ -7,16 +7,19 @@ public sealed record ExerciseDto(
     int? DefaultRestSeconds,
     string? MuscleGroup,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<ExerciseMuscleDto> Muscles);
 
 public sealed record CreateExerciseRequest(
     string Name,
     string? Notes,
     int? DefaultRestSeconds,
-    string? MuscleGroup);
+    string? MuscleGroup,
+    IReadOnlyList<ExerciseMuscleInput>? Muscles = null);
 
 public sealed record UpdateExerciseRequest(
     string Name,
     string? Notes,
     int? DefaultRestSeconds,
-    string? MuscleGroup);
+    string? MuscleGroup,
+    IReadOnlyList<ExerciseMuscleInput>? Muscles = null);

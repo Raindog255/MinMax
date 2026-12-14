@@ -1,0 +1,246 @@
+@page "/heatmap"
+@using MinMax.Application.Contracts
+@inject ApiClient Api
+
+<PageTitle>Heatmap · MinMax</PageTitle>
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Recovery glance</p>
+        <h1>Muscle heatmap</h1>
+        <p class="lede">Regions light up from recent completed sets, then fade with a 48-hour half-life.</p>
+    </div>
+    <div class="actions">
+        <a class="btn" href="progress">Charts</a>
+        <a class="btn" href="exercises">Map exercises</a>
+        <button class="btn primary" type="button" @onclick="ReloadAsync" disabled="@_busy">Refresh</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <p class="error">@_error</p>
+}
+
+<section class="panel heatmap-toolbar">
+    <div class="actions" style="margin-top:0">
+        <button class="btn @(_view == "front" ? "primary" : null)" type="button" @onclick='() => _view = "front"'>Front</button>
+        <button class="btn @(_view == "back" ? "primary" : null)" type="button" @onclick='() => _view = "back"'>Back</button>
+    </div>
+    <div class="heatmap-legend" aria-hidden="true">
+        <span class="muted">Cool</span>
+        <div class="heatmap-legend-bar"></div>
+        <span class="muted">Hot</span>
+    </div>
+    @if (_heat is not null)
+    {
+        <p class="muted">As of @_heat.AsOf.ToLocalTime().ToString("g") · @_heat.HalfLifeHours-hour fade · @_heat.LookbackDays-day lookback</p>
+    }
+</section>
+
+@if (_busy && _heat is null)
+{
+    <p>Loading…</p>
+}
+else if (_heat is not null)
+{
+    <section class="panel heatmap-stage">
+        <svg class="body-svg" viewBox="0 0 220 420" role="img" aria-label="@(_view == "front" ? "Front body muscle heatmap" : "Back body muscle heatmap")">
+            <rect x="0" y="0" width="220" height="420" fill="transparent" />
+            <ellipse cx="110" cy="28" rx="22" ry="26" class="body-outline" />
+            <path d="M88 52 C88 70 132 70 132 52" class="body-outline" fill="none" />
+
+            @if (_view == "front")
+            {
+                @RenderRegion("chest", "M78 78 H142 V120 H78 Z", "Chest")
+                @RenderRegion("front-delts", "M52 70 H78 V100 H52 Z", "Front delts L")
+                @RenderRegion("front-delts", "M142 70 H168 V100 H142 Z", "Front delts R", duplicate: true)
+                @RenderRegion("side-delts", "M40 78 H52 V110 H40 Z", "Side delts L")
+                @RenderRegion("side-delts", "M168 78 H180 V110 H168 Z", "Side delts R", duplicate: true)
+                @RenderRegion("biceps", "M48 110 H70 V160 H48 Z", "Biceps L")
+                @RenderRegion("biceps", "M150 110 H172 V160 H150 Z", "Biceps R", duplicate: true)
+                @RenderRegion("forearms", "M46 160 H68 V210 H46 Z", "Forearms L")
+                @RenderRegion("forearms", "M152 160 H174 V210 H152 Z", "Forearms R", duplicate: true)
+                @RenderRegion("abs", "M92 120 H128 V175 H92 Z", "Abs")
+                @RenderRegion("obliques", "M78 122 H92 V170 H78 Z", "Obliques L")
+                @RenderRegion("obliques", "M128 122 H142 V170 H128 Z", "Obliques R", duplicate: true)
+                @RenderRegion("hip-flexors", "M84 175 H136 V198 H84 Z", "Hip flexors")
+                @RenderRegion("quads", "M78 198 H106 V300 H78 Z", "Quads L")
+                @RenderRegion("quads", "M114 198 H142 V300 H114 Z", "Quads R", duplicate: true)
+                @RenderRegion("calves", "M82 310 H104 V380 H82 Z", "Calves L")
+                @RenderRegion("calves", "M116 310 H138 V380 H116 Z", "Calves R", duplicate: true)
+            }
+            else
+            {
+                @RenderRegion("traps", "M88 58 H132 V88 H88 Z", "Traps")
+                @RenderRegion("rear-delts", "M52 70 H78 V100 H52 Z", "Rear delts L")
+                @RenderRegion("rear-delts", "M142 70 H168 V100 H142 Z", "Rear delts R", duplicate: true)
+                @RenderRegion("side-delts", "M40 78 H52 V110 H40 Z", "Side delts L")
+                @RenderRegion("side-delts", "M168 78 H180 V110 H168 Z", "Side delts R", duplicate: true)
+                @RenderRegion("triceps", "M48 110 H70 V160 H48 Z", "Triceps L")
+                @RenderRegion("triceps", "M150 110 H172 V160 H150 Z", "Triceps R", duplicate: true)
+                @RenderRegion("forearms", "M46 160 H68 V210 H46 Z", "Forearms L")
+                @RenderRegion("forearms", "M152 160 H174 V210 H152 Z", "Forearms R", duplicate: true)
+                @RenderRegion("upper-back", "M82 88 H138 V125 H82 Z", "Upper back")
+                @RenderRegion("lats", "M70 100 H90 V160 H70 Z", "Lats L")
+                @RenderRegion("lats", "M130 100 H150 V160 H130 Z", "Lats R", duplicate: true)
+                @RenderRegion("lower-back", "M90 125 H130 V175 H90 Z", "Lower back")
+                @RenderRegion("glutes", "M78 175 H142 V220 H78 Z", "Glutes")
+                @RenderRegion("hamstrings", "M78 220 H106 V300 H78 Z", "Hamstrings L")
+                @RenderRegion("hamstrings", "M114 220 H142 V300 H114 Z", "Hamstrings R", duplicate: true)
+                @RenderRegion("calves", "M82 310 H104 V380 H82 Z", "Calves L")
+                @RenderRegion("calves", "M116 310 H138 V380 H116 Z", "Calves R", duplicate: true)
+            }
+
+            <path d="M78 198 V300 M142 198 V300 M78 300 Q110 315 142 300" class="body-outline" fill="none" />
+            <path d="M82 380 Q95 395 104 380 M116 380 Q127 395 138 380" class="body-outline" fill="none" />
+        </svg>
+
+        @if (_selected is not null)
+        {
+            <div class="heatmap-detail">
+                <h2>@_selected.Name</h2>
+                <p class="muted">Intensity @((_selected.Intensity * 100).ToString("0"))% · raw heat @_selected.Heat.ToString("0.###")</p>
+                @if (_selected.RecentContributors.Count == 0)
+                {
+                    <p class="muted">No recent mapped sets for this region.</p>
+                }
+                else
+                {
+                    <ul class="overview-list">
+                        @foreach (var c in _selected.RecentContributors)
+                        {
+                            <li>
+                                <strong>@c.ExerciseName</strong>
+                                <span class="muted">@c.Contribution.ToString("0.#") · @c.LastLoggedAt.ToLocalTime().ToString("MMM d h:mm tt")</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="panel">
+        <h2>Top heats</h2>
+        <p class="muted">Text fallback of the hottest regions right now.</p>
+        @if (_heat.Regions.All(r => r.Intensity <= 0))
+        {
+            <p class="muted">Nothing warm yet — log completed sets on mapped exercises.</p>
+        }
+        else
+        {
+            <table class="table compact">
+                <thead>
+                    <tr>
+                        <th>Region</th>
+                        <th>View</th>
+                        <th>Intensity</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var region in _heat.Regions.Where(r => r.Intensity > 0).OrderByDescending(r => r.Intensity).Take(10))
+                    {
+                        <tr @onclick="() => SelectRegion(region)" style="cursor:pointer">
+                            <td>@region.Name</td>
+                            <td>@region.BodyView</td>
+                            <td>
+                                <span class="heat-swatch" style="background:@FillFor(region.Intensity)"></span>
+                                @((region.Intensity * 100).ToString("0"))%
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+}
+
+@code {
+    private MuscleHeatDto? _heat;
+    private MuscleHeatRegionDto? _selected;
+    private Dictionary<string, MuscleHeatRegionDto> _bySlug = new(StringComparer.OrdinalIgnoreCase);
+    private string _view = "front";
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            _heat = await Api.GetMuscleHeatAsync();
+            _bySlug = _heat?.Regions.ToDictionary(item => item.Slug, StringComparer.OrdinalIgnoreCase)
+                ?? new Dictionary<string, MuscleHeatRegionDto>(StringComparer.OrdinalIgnoreCase);
+            if (_selected is not null && _bySlug.TryGetValue(_selected.Slug, out var refreshed))
+            {
+                _selected = refreshed;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _heat = null;
+            _bySlug = new(StringComparer.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private RenderFragment RenderRegion(string slug, string pathD, string title, bool duplicate = false) => builder =>
+    {
+        _bySlug.TryGetValue(slug, out var region);
+        var intensity = region?.Intensity ?? 0;
+        var fill = FillFor(intensity);
+        var css = intensity > 0 ? "muscle-region hot" : "muscle-region";
+        var id = duplicate ? $"muscle-{slug}-b" : $"muscle-{slug}";
+
+        builder.OpenElement(0, "path");
+        builder.AddAttribute(1, "id", id);
+        builder.AddAttribute(2, "data-muscle", slug);
+        builder.AddAttribute(3, "d", pathD);
+        builder.AddAttribute(4, "class", css);
+        builder.AddAttribute(5, "fill", fill);
+        builder.AddAttribute(6, "title", title);
+        builder.AddAttribute(7, "onclick", EventCallback.Factory.Create(this, () => SelectSlug(slug)));
+        builder.CloseElement();
+    };
+
+    private void SelectSlug(string slug)
+    {
+        if (_bySlug.TryGetValue(slug, out var region))
+        {
+            SelectRegion(region);
+        }
+    }
+
+    private void SelectRegion(MuscleHeatRegionDto region)
+    {
+        _selected = region;
+        if (region.BodyView is "front" or "back")
+        {
+            _view = region.BodyView;
+        }
+    }
+
+    private static string FillFor(double intensity)
+    {
+        if (intensity <= 0)
+        {
+            return "rgba(21, 32, 43, 0.04)";
+        }
+
+        // Brand accent (#0f6e56) → hot coral (#e85d04)
+        var t = Math.Clamp(intensity, 0, 1);
+        var r = (int)Math.Round(15 + (232 - 15) * t);
+        var g = (int)Math.Round(110 + (93 - 110) * t);
+        var b = (int)Math.Round(86 + (4 - 86) * t);
+        var a = 0.35 + 0.55 * t;
+        return $"rgba({r}, {g}, {b}, {a:0.###})";
+    }
+}

@@ -115,6 +115,123 @@ public static class ProgressEndpoints
                 fromUtc,
                 toUtc));
         });
+
+        app.MapGet("/progress/muscle-heat", async (
+            HttpContext http,
+            WorkoutDbContext db,
+            DateTimeOffset? asOf,
+            CancellationToken cancellationToken) =>
+        {
+            var principal = GetPrincipal(http);
+            var asOfUtc = (asOf ?? DateTimeOffset.UtcNow).ToUniversalTime();
+            var lookbackStart = asOfUtc.AddDays(-MuscleHeatAnalytics.LookbackDays);
+
+            var muscleGroups = await db.MuscleGroups
+                .AsNoTracking()
+                .OrderBy(item => item.SortOrder)
+                .ToListAsync(cancellationToken);
+
+            var mappings = await db.ExerciseMuscles
+                .AsNoTracking()
+                .Include(item => item.MuscleGroup)
+                .Include(item => item.Exercise)
+                .ToListAsync(cancellationToken);
+
+            var mappingsByExercise = mappings
+                .GroupBy(item => item.ExerciseId)
+                .ToDictionary(group => group.Key, group => group.ToList());
+
+            var setsQuery = db.SessionSets
+                .AsNoTracking()
+                .Include(set => set.Session)
+                .Include(set => set.Exercise)
+                .Where(set => set.Completed && !set.Skipped)
+                .Where(set => set.LoggedAt >= lookbackStart && set.LoggedAt <= asOfUtc)
+                .Where(set => set.Session.Status != SessionStatus.Abandoned
+                    || (set.Completed && !set.Skipped));
+
+            if (principal?.IsUser == true && principal.UserId is Guid userId)
+            {
+                setsQuery = setsQuery.Where(set => set.Session.CreatedByUserId == userId);
+            }
+
+            var sets = await setsQuery.ToListAsync(cancellationToken);
+
+            var heatByMuscle = muscleGroups.ToDictionary(item => item.Id, _ => 0d);
+            var contributors = muscleGroups.ToDictionary(
+                item => item.Id,
+                _ => new Dictionary<Guid, (string Name, double Contribution, DateTimeOffset LastLoggedAt)>());
+
+            foreach (var set in sets)
+            {
+                if (!mappingsByExercise.TryGetValue(set.ExerciseId, out var links) || links.Count == 0)
+                {
+                    continue;
+                }
+
+                var stimulus = MuscleHeatAnalytics.SetStimulus(set.Reps, set.Weight, set.Rpe, set.Percent1Rm);
+                if (stimulus <= 0)
+                {
+                    continue;
+                }
+
+                var ageHours = MuscleHeatAnalytics.AgeHours(set.LoggedAt, asOfUtc);
+                foreach (var link in links)
+                {
+                    var load = stimulus * link.Activation;
+                    var decayed = MuscleHeatAnalytics.ApplyDecay(load, ageHours);
+                    heatByMuscle[link.MuscleGroupId] = heatByMuscle.GetValueOrDefault(link.MuscleGroupId) + decayed;
+
+                    var bag = contributors[link.MuscleGroupId];
+                    if (bag.TryGetValue(set.ExerciseId, out var existing))
+                    {
+                        bag[set.ExerciseId] = (
+                            existing.Name,
+                            existing.Contribution + decayed,
+                            set.LoggedAt > existing.LastLoggedAt ? set.LoggedAt : existing.LastLoggedAt);
+                    }
+                    else
+                    {
+                        bag[set.ExerciseId] = (set.Exercise.Name, decayed, set.LoggedAt);
+                    }
+                }
+            }
+
+            var rawBySlug = muscleGroups.ToDictionary(
+                item => item.Slug,
+                item => heatByMuscle.GetValueOrDefault(item.Id));
+            var intensities = MuscleHeatAnalytics.NormalizeIntensities(rawBySlug);
+
+            var regions = muscleGroups.Select(group =>
+            {
+                var heat = heatByMuscle.GetValueOrDefault(group.Id);
+                var intensity = intensities.GetValueOrDefault(group.Slug);
+                var recent = contributors[group.Id]
+                    .OrderByDescending(item => item.Value.Contribution)
+                    .Take(5)
+                    .Select(item => new MuscleHeatContributorDto(
+                        item.Key,
+                        item.Value.Name,
+                        Math.Round(item.Value.Contribution, 2),
+                        item.Value.LastLoggedAt))
+                    .ToList();
+
+                return new MuscleHeatRegionDto(
+                    group.Id,
+                    group.Slug,
+                    group.Name,
+                    group.BodyView,
+                    Math.Round(heat, 4),
+                    Math.Round(intensity, 4),
+                    recent);
+            }).ToList();
+
+            return Results.Ok(new MuscleHeatDto(
+                asOfUtc,
+                MuscleHeatAnalytics.HalfLifeHours,
+                MuscleHeatAnalytics.LookbackDays,
+                regions));
+        });
     }
 
     private static AuthPrincipal? GetPrincipal(HttpContext http) =>
