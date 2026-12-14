@@ -1,0 +1,112 @@
+@page "/regimens/{Id:guid}/overview"
+@using MinMax.Application.Contracts
+@inject ApiClient Api
+
+<PageTitle>@(Regimen?.Name ?? "Overview") · MinMax</PageTitle>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <p class="error">@_error</p>
+}
+
+@if (Regimen is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="page-head">
+        <div>
+            <p class="eyebrow"><a href="regimens">Regimens</a> / overview</p>
+            <h1>@Regimen.Name</h1>
+            <p class="lede">@(Regimen.Description ?? "Read-only schedule view of this regimen.")</p>
+        </div>
+        <div class="actions">
+            <a class="btn primary" href="@($"regimens/{Id}")">Edit designer</a>
+        </div>
+    </div>
+
+    <p class="muted">Status: @(Regimen.IsActive ? "Active" : "Inactive") · @Regimen.Days.Count day(s) · weights in lbs</p>
+
+    @if (Regimen.Days.Count == 0)
+    {
+        <p>No days defined yet.</p>
+    }
+    else
+    {
+        <div class="overview-grid">
+            @foreach (var day in Regimen.Days)
+            {
+                <section class="panel">
+                    <h2>@day.Name</h2>
+                    @if (!string.IsNullOrWhiteSpace(day.Notes))
+                    {
+                        <p class="muted">@day.Notes</p>
+                    }
+                    @if (day.Exercises.Count == 0)
+                    {
+                        <p class="muted">No exercises.</p>
+                    }
+                    else
+                    {
+                        <ol class="overview-list">
+                            @foreach (var rx in day.Exercises)
+                            {
+                                <li>
+                                    <strong>@rx.ExerciseName</strong>
+                                    <span>@rx.TargetSets × @FormatReps(rx)</span>
+                                    @if (rx.TargetWeight is not null)
+                                    {
+                                        <span>@rx.TargetWeight.Value.ToString("0.##") lbs</span>
+                                    }
+                                    @if (rx.TargetRpe is not null)
+                                    {
+                                        <span>RPE @rx.TargetRpe.Value.ToString("0.#")</span>
+                                    }
+                                    @if (rx.TargetPercent1Rm is not null)
+                                    {
+                                        <span>@rx.TargetPercent1Rm.Value.ToString("0.##")% 1RM</span>
+                                    }
+                                    @if (rx.RestSeconds is not null)
+                                    {
+                                        <span>@rx.RestSeconds s rest</span>
+                                    }
+                                </li>
+                            }
+                        </ol>
+                    }
+                </section>
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private RegimenDetailDto? Regimen;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        try
+        {
+            Regimen = await Api.GetRegimenAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private static string FormatReps(RegimenExerciseDto rx)
+    {
+        if (rx.TargetRepsMin is not null || rx.TargetRepsMax is not null)
+        {
+            return $"{rx.TargetRepsMin?.ToString() ?? "?"}–{rx.TargetRepsMax?.ToString() ?? "?"}";
+        }
+
+        return rx.TargetReps?.ToString() ?? "?";
+    }
+}

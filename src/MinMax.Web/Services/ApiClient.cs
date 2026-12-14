@@ -1,0 +1,121 @@
+using System.Net.Http.Json;
+using MinMax.Application.Contracts;
+
+namespace MinMax.Web.Services;
+
+public sealed class ApiClient
+{
+    private readonly HttpClient _http;
+
+    public ApiClient(HttpClient http)
+    {
+        _http = http;
+    }
+
+    public Task<List<ExerciseDto>?> GetExercisesAsync() =>
+        _http.GetFromJsonAsync<List<ExerciseDto>>("exercises");
+
+    public async Task<ExerciseDto?> CreateExerciseAsync(CreateExerciseRequest request)
+    {
+        var response = await _http.PostAsJsonAsync("exercises", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<ExerciseDto>();
+    }
+
+    public async Task<ExerciseDto?> UpdateExerciseAsync(Guid id, UpdateExerciseRequest request)
+    {
+        var response = await _http.PutAsJsonAsync($"exercises/{id}", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<ExerciseDto>();
+    }
+
+    public async Task DeleteExerciseAsync(Guid id)
+    {
+        var response = await _http.DeleteAsync($"exercises/{id}");
+        response.EnsureSuccessStatusCode();
+    }
+
+    public Task<List<RegimenSummaryDto>?> GetRegimensAsync() =>
+        _http.GetFromJsonAsync<List<RegimenSummaryDto>>("regimens");
+
+    public Task<RegimenDetailDto?> GetRegimenAsync(Guid id) =>
+        _http.GetFromJsonAsync<RegimenDetailDto>($"regimens/{id}");
+
+    public async Task<RegimenDetailDto?> CreateRegimenAsync(CreateRegimenRequest request)
+    {
+        var response = await _http.PostAsJsonAsync("regimens", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
+    }
+
+    public async Task<RegimenDetailDto?> UpdateRegimenAsync(Guid id, UpdateRegimenRequest request)
+    {
+        var response = await _http.PutAsJsonAsync($"regimens/{id}", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
+    }
+
+    public async Task DeleteRegimenAsync(Guid id)
+    {
+        var response = await _http.DeleteAsync($"regimens/{id}");
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task<RegimenDetailDto?> AddDayAsync(Guid regimenId, CreateRegimenDayRequest request)
+    {
+        var response = await _http.PostAsJsonAsync($"regimens/{regimenId}/days", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
+    }
+
+    public async Task<RegimenDetailDto?> UpdateDayAsync(Guid regimenId, Guid dayId, UpdateRegimenDayRequest request)
+    {
+        var response = await _http.PutAsJsonAsync($"regimens/{regimenId}/days/{dayId}", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
+    }
+
+    public async Task<RegimenDetailDto?> DeleteDayAsync(Guid regimenId, Guid dayId)
+    {
+        var response = await _http.DeleteAsync($"regimens/{regimenId}/days/{dayId}");
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
+    }
+
+    public async Task<RegimenDetailDto?> ReorderDaysAsync(Guid regimenId, IReadOnlyList<Guid> dayIds)
+    {
+        var response = await _http.PutAsJsonAsync($"regimens/{regimenId}/days/reorder", new ReorderDaysRequest(dayIds));
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
+    }
+
+    public async Task<RegimenDetailDto?> AddExerciseAsync(Guid regimenId, Guid dayId, CreateRegimenExerciseRequest request)
+    {
+        var response = await _http.PostAsJsonAsync($"regimens/{regimenId}/days/{dayId}/exercises", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
+    }
+
+    public async Task<RegimenDetailDto?> UpdateExerciseAsync(Guid regimenId, Guid dayId, Guid prescriptionId, UpdateRegimenExerciseRequest request)
+    {
+        var response = await _http.PutAsJsonAsync($"regimens/{regimenId}/days/{dayId}/exercises/{prescriptionId}", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
+    }
+
+    public async Task<RegimenDetailDto?> DeleteExerciseAsync(Guid regimenId, Guid dayId, Guid prescriptionId)
+    {
+        var response = await _http.DeleteAsync($"regimens/{regimenId}/days/{dayId}/exercises/{prescriptionId}");
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
+    }
+
+    public async Task<RegimenDetailDto?> ReorderExercisesAsync(Guid regimenId, Guid dayId, IReadOnlyList<Guid> exerciseIds)
+    {
+        var response = await _http.PutAsJsonAsync(
+            $"regimens/{regimenId}/days/{dayId}/exercises/reorder",
+            new ReorderExercisesRequest(exerciseIds));
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RegimenDetailDto>();
+    }
+}

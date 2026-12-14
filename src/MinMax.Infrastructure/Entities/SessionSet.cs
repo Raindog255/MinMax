@@ -1,0 +1,30 @@
+namespace MinMax.Infrastructure.Entities;
+
+public sealed class SessionSet
+{
+    public Guid Id { get; set; }
+
+    public Guid SessionId { get; set; }
+
+    public Session Session { get; set; } = null!;
+
+    public Guid ExerciseId { get; set; }
+
+    public Exercise Exercise { get; set; } = null!;
+
+    public Guid? RegimenExerciseId { get; set; }
+
+    public RegimenExercise? RegimenExercise { get; set; }
+
+    public int SetIndex { get; set; }
+
+    public int? Reps { get; set; }
+
+    public decimal? Weight { get; set; }
+
+    public bool Completed { get; set; }
+
+    public int? RestTakenSeconds { get; set; }
+
+    public DateTimeOffset LoggedAt { get; set; }
+}

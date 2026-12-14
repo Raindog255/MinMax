@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MinMax.Application/MinMax.Application.csproj" />
+    <Project Path="src/MinMax.Infrastructure/MinMax.Infrastructure.csproj" />
+    <Project Path="src/MinMax.Service/MinMax.Service.csproj" />
+    <Project Path="src/MinMax.Web/MinMax.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MinMax.Tests/MinMax.Tests.csproj" />
+  </Folder>
+</Solution>

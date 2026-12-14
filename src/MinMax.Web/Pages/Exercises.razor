@@ -1,0 +1,191 @@
+@page "/exercises"
+@using MinMax.Application.Contracts
+@inject ApiClient Api
+
+<PageTitle>Exercises · MinMax</PageTitle>
+
+<h1>Exercise library</h1>
+<p class="lede">Manage the movements you prescribe into regimens. Weights default to lbs.</p>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <p class="error">@_error</p>
+}
+
+<section class="panel">
+    <h2>@(EditingId is null ? "Add exercise" : "Edit exercise")</h2>
+    <EditForm Model="_form" OnValidSubmit="SaveAsync">
+        <div class="grid two">
+            <label>
+                Name
+                <InputText @bind-Value="_form.Name" required />
+            </label>
+            <label>
+                Muscle group
+                <InputText @bind-Value="_form.MuscleGroup" />
+            </label>
+            <label>
+                Default rest (seconds)
+                <InputNumber @bind-Value="_form.DefaultRestSeconds" />
+            </label>
+            <label class="span-2">
+                Notes
+                <InputTextArea @bind-Value="_form.Notes" rows="2" />
+            </label>
+        </div>
+        <div class="actions">
+            <button class="btn primary" type="submit" disabled="@_busy">Save</button>
+            @if (EditingId is not null)
+            {
+                <button class="btn" type="button" @onclick="CancelEdit">Cancel</button>
+            }
+        </div>
+    </EditForm>
+</section>
+
+@if (_items is null)
+{
+    <p>Loading…</p>
+}
+else if (_items.Count == 0)
+{
+    <p>No exercises yet.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Muscle</th>
+                <th>Rest</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in _items)
+            {
+                <tr>
+                    <td>
+                        <strong>@item.Name</strong>
+                        @if (!string.IsNullOrWhiteSpace(item.Notes))
+                        {
+                            <div class="muted">@item.Notes</div>
+                        }
+                    </td>
+                    <td>@(item.MuscleGroup ?? "—")</td>
+                    <td>@(item.DefaultRestSeconds?.ToString() ?? "—")</td>
+                    <td class="row-actions">
+                        <button class="btn link" type="button" @onclick="() => StartEdit(item)">Edit</button>
+                        <button class="btn link danger" type="button" @onclick="() => DeleteAsync(item.Id)">Delete</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<ExerciseDto>? _items;
+    private ExerciseForm _form = new();
+    private Guid? EditingId;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        _error = null;
+        try
+        {
+            _items = await Api.GetExercisesAsync() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _items = [];
+        }
+    }
+
+    private void StartEdit(ExerciseDto item)
+    {
+        EditingId = item.Id;
+        _form = new ExerciseForm
+        {
+            Name = item.Name,
+            Notes = item.Notes,
+            MuscleGroup = item.MuscleGroup,
+            DefaultRestSeconds = item.DefaultRestSeconds
+        };
+    }
+
+    private void CancelEdit()
+    {
+        EditingId = null;
+        _form = new();
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            if (EditingId is Guid id)
+            {
+                await Api.UpdateExerciseAsync(id, new UpdateExerciseRequest(
+                    _form.Name,
+                    _form.Notes,
+                    _form.DefaultRestSeconds,
+                    _form.MuscleGroup));
+            }
+            else
+            {
+                await Api.CreateExerciseAsync(new CreateExerciseRequest(
+                    _form.Name,
+                    _form.Notes,
+                    _form.DefaultRestSeconds,
+                    _form.MuscleGroup));
+            }
+
+            CancelEdit();
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        _error = null;
+        try
+        {
+            await Api.DeleteExerciseAsync(id);
+            if (EditingId == id)
+            {
+                CancelEdit();
+            }
+
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private sealed class ExerciseForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string? Notes { get; set; }
+        public string? MuscleGroup { get; set; }
+        public int? DefaultRestSeconds { get; set; }
+    }
+}

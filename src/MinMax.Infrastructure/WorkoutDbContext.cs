@@ -1,0 +1,125 @@
+using Microsoft.EntityFrameworkCore;
+using MinMax.Application;
+using MinMax.Infrastructure.Entities;
+
+namespace MinMax.Infrastructure;
+
+public sealed class WorkoutDbContext : DbContext
+{
+    public WorkoutDbContext(DbContextOptions<WorkoutDbContext> options)
+        : base(options)
+    {
+    }
+
+    public DbSet<Exercise> Exercises => Set<Exercise>();
+
+    public DbSet<Regimen> Regimens => Set<Regimen>();
+
+    public DbSet<RegimenDay> RegimenDays => Set<RegimenDay>();
+
+    public DbSet<RegimenExercise> RegimenExercises => Set<RegimenExercise>();
+
+    public DbSet<Session> Sessions => Set<Session>();
+
+    public DbSet<SessionSet> SessionSets => Set<SessionSet>();
+
+    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Exercise>(exercise =>
+        {
+            exercise.ToTable("exercises");
+            exercise.HasKey(item => item.Id);
+            exercise.Property(item => item.Name).HasMaxLength(200).IsRequired();
+            exercise.Property(item => item.Notes).HasMaxLength(2000);
+            exercise.Property(item => item.MuscleGroup).HasMaxLength(100);
+            exercise.HasIndex(item => item.Name);
+        });
+
+        modelBuilder.Entity<Regimen>(regimen =>
+        {
+            regimen.ToTable("regimens");
+            regimen.HasKey(item => item.Id);
+            regimen.Property(item => item.Name).HasMaxLength(200).IsRequired();
+            regimen.Property(item => item.Description).HasMaxLength(2000);
+            regimen.HasMany(item => item.Days)
+                .WithOne(day => day.Regimen)
+                .HasForeignKey(day => day.RegimenId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RegimenDay>(day =>
+        {
+            day.ToTable("regimen_days");
+            day.HasKey(item => item.Id);
+            day.Property(item => item.Name).HasMaxLength(200).IsRequired();
+            day.Property(item => item.Notes).HasMaxLength(2000);
+            day.HasIndex(item => new { item.RegimenId, item.SortOrder });
+            day.HasMany(item => item.Exercises)
+                .WithOne(exercise => exercise.RegimenDay)
+                .HasForeignKey(exercise => exercise.RegimenDayId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RegimenExercise>(prescription =>
+        {
+            prescription.ToTable("regimen_exercises");
+            prescription.HasKey(item => item.Id);
+            prescription.Property(item => item.TargetWeight).HasPrecision(8, 2);
+            prescription.Property(item => item.TargetRpe).HasPrecision(4, 1);
+            prescription.Property(item => item.TargetPercent1Rm).HasPrecision(5, 2);
+            prescription.Property(item => item.Notes).HasMaxLength(2000);
+            prescription.HasIndex(item => new { item.RegimenDayId, item.SortOrder });
+            prescription.HasOne(item => item.Exercise)
+                .WithMany(exercise => exercise.RegimenExercises)
+                .HasForeignKey(item => item.ExerciseId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Session>(session =>
+        {
+            session.ToTable("sessions");
+            session.HasKey(item => item.Id);
+            session.Property(item => item.Status).HasMaxLength(32).IsRequired();
+            session.Property(item => item.Notes).HasMaxLength(2000);
+            session.HasOne(item => item.RegimenDay)
+                .WithMany(day => day.Sessions)
+                .HasForeignKey(item => item.RegimenDayId)
+                .OnDelete(DeleteBehavior.SetNull);
+            session.HasMany(item => item.Sets)
+                .WithOne(set => set.Session)
+                .HasForeignKey(set => set.SessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SessionSet>(set =>
+        {
+            set.ToTable("session_sets");
+            set.HasKey(item => item.Id);
+            set.Property(item => item.Weight).HasPrecision(8, 2);
+            set.HasIndex(item => new { item.SessionId, item.SetIndex });
+            set.HasOne(item => item.Exercise)
+                .WithMany(exercise => exercise.SessionSets)
+                .HasForeignKey(item => item.ExerciseId)
+                .OnDelete(DeleteBehavior.Restrict);
+            set.HasOne(item => item.RegimenExercise)
+                .WithMany(prescription => prescription.SessionSets)
+                .HasForeignKey(item => item.RegimenExerciseId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<AppSetting>(setting =>
+        {
+            setting.ToTable("app_settings");
+            setting.HasKey(item => item.Key);
+            setting.Property(item => item.Key).HasMaxLength(100);
+            setting.Property(item => item.Value).HasMaxLength(200).IsRequired();
+            setting.HasData(new AppSetting
+            {
+                Key = "weight_unit",
+                Value = Preferences.DefaultWeightUnit
+            });
+        });
+    }
+}
