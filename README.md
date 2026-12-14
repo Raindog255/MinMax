@@ -104,6 +104,12 @@ dotnet publish src/MinMax.Web -c Release -o artifacts/web
 - Regimens/exercises stay household-shared; **sessions are scoped per redeemed user** (API key still sees all)
 - WASM stores a redeemed token in `localStorage` (`minmax.userAccessToken`) and prefers it over `Api:Key`
 
+### Muscle groups (heatmap prep)
+
+- `GET /muscle-groups` — seeded taxonomy (`muscle_groups` table; ~18 front/back regions)
+- `exercise_muscles` junction exists for primary/secondary mappings (empty until curated)
+- Legacy `exercises.muscle_group` string stays for charts/filters — unchanged
+
 ### Sample seed
 
 With the API running:

@@ -13,6 +13,10 @@ public sealed class WorkoutDbContext : DbContext
 
     public DbSet<Exercise> Exercises => Set<Exercise>();
 
+    public DbSet<MuscleGroup> MuscleGroups => Set<MuscleGroup>();
+
+    public DbSet<ExerciseMuscle> ExerciseMuscles => Set<ExerciseMuscle>();
+
     public DbSet<Regimen> Regimens => Set<Regimen>();
 
     public DbSet<RegimenDay> RegimenDays => Set<RegimenDay>();
@@ -37,8 +41,39 @@ public sealed class WorkoutDbContext : DbContext
             exercise.HasKey(item => item.Id);
             exercise.Property(item => item.Name).HasMaxLength(200).IsRequired();
             exercise.Property(item => item.Notes).HasMaxLength(2000);
+            // Legacy coarse label for charts/filters; heatmap scoring uses exercise_muscles.
             exercise.Property(item => item.MuscleGroup).HasMaxLength(100);
             exercise.HasIndex(item => item.Name);
+        });
+
+        modelBuilder.Entity<MuscleGroup>(muscle =>
+        {
+            muscle.ToTable("muscle_groups");
+            muscle.HasKey(item => item.Id);
+            muscle.Property(item => item.Slug).HasMaxLength(64).IsRequired();
+            muscle.Property(item => item.Name).HasMaxLength(100).IsRequired();
+            muscle.Property(item => item.BodyView).HasMaxLength(16).IsRequired();
+            muscle.Property(item => item.CoarseBucket).HasMaxLength(32);
+            muscle.HasIndex(item => item.Slug).IsUnique();
+            muscle.HasIndex(item => item.SortOrder);
+            muscle.HasData(MuscleGroupSeeds.All);
+        });
+
+        modelBuilder.Entity<ExerciseMuscle>(link =>
+        {
+            link.ToTable("exercise_muscles");
+            link.HasKey(item => item.Id);
+            link.Property(item => item.Role).HasMaxLength(16).IsRequired();
+            link.Property(item => item.Activation).HasPrecision(4, 3);
+            link.HasIndex(item => new { item.ExerciseId, item.MuscleGroupId }).IsUnique();
+            link.HasOne(item => item.Exercise)
+                .WithMany(exercise => exercise.ExerciseMuscles)
+                .HasForeignKey(item => item.ExerciseId)
+                .OnDelete(DeleteBehavior.Cascade);
+            link.HasOne(item => item.MuscleGroup)
+                .WithMany(group => group.ExerciseMuscles)
+                .HasForeignKey(item => item.MuscleGroupId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Regimen>(regimen =>
