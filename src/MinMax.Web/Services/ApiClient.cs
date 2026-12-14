@@ -15,6 +15,9 @@ public sealed class ApiClient
     public Task<List<ExerciseDto>?> GetExercisesAsync() =>
         _http.GetFromJsonAsync<List<ExerciseDto>>("exercises");
 
+    public Task<List<MuscleGroupDto>?> GetMuscleGroupsAsync() =>
+        _http.GetFromJsonAsync<List<MuscleGroupDto>>("muscle-groups");
+
     public async Task<ExerciseDto?> CreateExerciseAsync(CreateExerciseRequest request)
     {
         var response = await _http.PostAsJsonAsync("exercises", request);
@@ -25,6 +28,13 @@ public sealed class ApiClient
     public async Task<ExerciseDto?> UpdateExerciseAsync(Guid id, UpdateExerciseRequest request)
     {
         var response = await _http.PutAsJsonAsync($"exercises/{id}", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<ExerciseDto>();
+    }
+
+    public async Task<ExerciseDto?> ReplaceExerciseMusclesAsync(Guid id, ReplaceExerciseMusclesRequest request)
+    {
+        var response = await _http.PutAsJsonAsync($"exercises/{id}/muscles", request);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<ExerciseDto>();
     }
@@ -194,6 +204,17 @@ public sealed class ApiClient
 
         var path = query.Count == 0 ? "progress" : $"progress?{string.Join("&", query)}";
         return _http.GetFromJsonAsync<ProgressDto>(path);
+    }
+
+    public Task<MuscleHeatDto?> GetMuscleHeatAsync(DateTimeOffset? asOf = null)
+    {
+        if (asOf is DateTimeOffset value)
+        {
+            return _http.GetFromJsonAsync<MuscleHeatDto>(
+                $"progress/muscle-heat?asOf={Uri.EscapeDataString(value.ToString("o"))}");
+        }
+
+        return _http.GetFromJsonAsync<MuscleHeatDto>("progress/muscle-heat");
     }
 
     public Task<AppSettingsDto?> GetSettingsAsync() =>

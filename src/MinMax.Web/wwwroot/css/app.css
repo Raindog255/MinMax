@@ -517,3 +517,122 @@ body.minmax-blank {
     }
 }
 
+.subhead {
+    margin: 1.1rem 0 0.35rem;
+    font-size: 1.05rem;
+}
+
+.muscle-map {
+    display: grid;
+    gap: 0.45rem;
+    margin-top: 0.75rem;
+    max-height: 22rem;
+    overflow: auto;
+    padding-right: 0.25rem;
+}
+
+.muscle-map-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 7.5rem 5.5rem;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.muscle-check {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.muscle-check input {
+    width: auto;
+}
+
+.activation {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.85rem;
+}
+
+.heatmap-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.heatmap-legend {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.heatmap-legend-bar {
+    width: 7rem;
+    height: 0.65rem;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(15, 110, 86, 0.35), rgba(232, 93, 4, 0.9));
+    border: 1px solid var(--line);
+}
+
+.heatmap-stage {
+    display: grid;
+    gap: 1.25rem;
+    grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+    align-items: start;
+}
+
+.body-svg {
+    width: 100%;
+    max-width: 16rem;
+    height: auto;
+    background:
+        radial-gradient(circle at 50% 20%, rgba(15, 110, 86, 0.08), transparent 55%),
+        #fff;
+    border: 1px solid var(--line);
+}
+
+.body-outline {
+    fill: none;
+    stroke: #9aabba;
+    stroke-width: 2;
+}
+
+.muscle-region {
+    stroke: #6d8092;
+    stroke-width: 1.25;
+    cursor: pointer;
+    transition: fill 160ms ease, stroke 160ms ease, opacity 160ms ease;
+}
+
+.muscle-region:hover,
+.muscle-region.hot:hover {
+    stroke: var(--accent);
+    stroke-width: 2;
+}
+
+.heatmap-detail h2 {
+    margin-top: 0;
+}
+
+.heat-swatch {
+    display: inline-block;
+    width: 0.85rem;
+    height: 0.85rem;
+    border: 1px solid var(--line);
+    margin-right: 0.4rem;
+    vertical-align: -0.1rem;
+}
+
+@media (max-width: 720px) {
+    .heatmap-stage {
+        grid-template-columns: 1fr;
+    }
+
+    .muscle-map-row {
+        grid-template-columns: 1fr;
+    }
+}
+
