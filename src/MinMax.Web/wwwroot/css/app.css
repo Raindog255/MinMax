@@ -2244,6 +2244,11 @@ html.minmax-blank body {
 }
 
 @media (max-width: 760px) {
+  /* Keeps a control scrolled or tabbed into view clear of the fixed tab bar. */
+  html {
+    scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+
   .app-bar {
     display: none;
   }
