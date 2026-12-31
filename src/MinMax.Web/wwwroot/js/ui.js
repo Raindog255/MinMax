@@ -66,16 +66,23 @@ window.minmaxUi = (function () {
     }
   }
 
-  // Selecting the old number on focus means typing replaces it.
+  // Selecting the old number on focus means typing replaces it. A click places the cursor after
+  // focus, so the click that brought focus here selects again. A frame callback would race typing.
+  const selects = (el) => el.matches && el.matches("input[data-select]");
+  let entering = null;
+  document.addEventListener("pointerdown", (event) => {
+    entering = selects(event.target) && document.activeElement !== event.target ? event.target : null;
+  });
   document.addEventListener("focusin", (event) => {
-    if (event.target.matches && event.target.matches("input[data-select]")) {
-      requestAnimationFrame(() => {
-        // select() would pull focus back if the user has already moved on.
-        if (document.activeElement === event.target) {
-          event.target.select();
-        }
-      });
+    if (selects(event.target)) {
+      event.target.select();
     }
+  });
+  document.addEventListener("click", (event) => {
+    if (entering === event.target && entering.selectionStart === entering.selectionEnd) {
+      entering.select();
+    }
+    entering = null;
   });
 
   // In the designer, Enter and the arrow keys move up and down a column, like a spreadsheet.
