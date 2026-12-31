@@ -160,6 +160,12 @@ public static class ExerciseEndpoints
                 return Results.Conflict(new { error = "Exercise is used in a regimen and cannot be deleted." });
             }
 
+            var hasHistory = await db.SessionSets.AnyAsync(x => x.ExerciseId == id, cancellationToken);
+            if (hasHistory)
+            {
+                return Results.Conflict(new { error = "Exercise has logged sets in your history and cannot be deleted." });
+            }
+
             db.Exercises.Remove(entity);
             await db.SaveChangesAsync(cancellationToken);
             return Results.NoContent();

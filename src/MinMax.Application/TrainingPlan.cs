@@ -1,0 +1,68 @@
+using MinMax.Application.Contracts;
+
+namespace MinMax.Application;
+
+public static class TrainingPlan
+{
+    /// <summary>The day after the last one completed, wrapping around; else the first day that has exercises.</summary>
+    public static RegimenDayDto? NextDay(
+        IReadOnlyList<RegimenDetailDto> activeRegimens,
+        IEnumerable<SessionSummaryDto> sessions)
+    {
+        foreach (var session in sessions
+            .Where(item => item.Status == "completed" && item.RegimenDayId is not null)
+            .OrderByDescending(item => item.StartedAt))
+        {
+            var regimen = activeRegimens.FirstOrDefault(item => item.Days.Any(day => day.Id == session.RegimenDayId));
+            if (regimen is null)
+            {
+                continue;
+            }
+
+            var days = regimen.Days.OrderBy(day => day.SortOrder).ToList();
+            var last = days.FindIndex(day => day.Id == session.RegimenDayId);
+            return Enumerable.Range(1, days.Count)
+                .Select(offset => days[(last + offset) % days.Count])
+                .FirstOrDefault(day => day.Exercises.Count > 0);
+        }
+
+        return activeRegimens
+            .SelectMany(regimen => regimen.Days.OrderBy(day => day.SortOrder))
+            .FirstOrDefault(day => day.Exercises.Count > 0);
+    }
+}
+
+/// <summary>What the runner fills in before you lift: today's previous set, then the plan, then last time.</summary>
+public static class SetPrefill
+{
+    public static decimal? Weight(
+        SessionSetDto set,
+        IEnumerable<SessionSetDto> sameExercise,
+        IReadOnlyList<SessionSetDto> lastTime)
+    {
+        var previous = sameExercise.LastOrDefault(item => item.Completed && item.SetIndex < set.SetIndex);
+        if (previous is not null)
+        {
+            return previous.Weight;
+        }
+
+        return set.TargetWeight ?? Matching(set, lastTime)?.Weight;
+    }
+
+    public static int? Reps(SessionSetDto set, IReadOnlyList<SessionSetDto> lastTime) =>
+        set.TargetReps ?? set.TargetRepsMin ?? Matching(set, lastTime)?.Reps ?? set.TargetRepsMax;
+
+    /// <summary>Keeps %1RM honest when the weight differs from the plan.</summary>
+    public static decimal? Percent1Rm(SessionSetDto set, decimal? weight) =>
+        set.TargetPercent1Rm is decimal percent && set.TargetWeight is > 0 && weight is > 0
+            ? decimal.Round(percent * weight.Value / set.TargetWeight.Value, 1)
+            : set.TargetPercent1Rm;
+
+    public static decimal WeightStep(string unit, decimal? current) => unit == "kg"
+        ? current is null or < 20 ? 1m : 2.5m
+        : current is null or < 50 ? 2.5m : 5m;
+
+    private static SessionSetDto? Matching(SessionSetDto set, IReadOnlyList<SessionSetDto> lastTime) =>
+        lastTime.FirstOrDefault(item => item.Completed && item.SetIndex == set.SetIndex)
+        ?? lastTime.LastOrDefault(item => item.Completed);
+}

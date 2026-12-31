@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MinMax.Application;
 using MinMax.Application.Contracts;
 using MinMax.Infrastructure;
 using MinMax.Infrastructure.Entities;
@@ -164,11 +165,67 @@ public static class RegimenEndpoints
             }
 
             db.RegimenDays.Remove(day);
-            await CompactDayOrderAsync(db, regimenId, cancellationToken);
+            await CompactDayOrderAsync(db, regimenId, dayId, cancellationToken);
             await TouchRegimenAsync(db, regimenId, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
 
             return Results.Ok(await LoadDetailAsync(db, regimenId, cancellationToken));
+        });
+
+        regimens.MapPost("/{regimenId:guid}/days/{dayId:guid}/duplicate", async (
+            Guid regimenId,
+            Guid dayId,
+            WorkoutDbContext db,
+            CancellationToken cancellationToken) =>
+        {
+            var days = await db.RegimenDays
+                .Include(x => x.Exercises)
+                .Where(x => x.RegimenId == regimenId)
+                .OrderBy(x => x.SortOrder)
+                .ToListAsync(cancellationToken);
+            var source = days.FirstOrDefault(x => x.Id == dayId);
+            if (source is null)
+            {
+                return Results.NotFound();
+            }
+
+            var copy = new RegimenDay
+            {
+                Id = Guid.NewGuid(),
+                RegimenId = regimenId,
+                Name = RegimenNaming.CopyName(source.Name, days.Select(x => x.Name)),
+                Notes = source.Notes
+            };
+            foreach (var item in source.Exercises.OrderBy(x => x.SortOrder))
+            {
+                copy.Exercises.Add(new RegimenExercise
+                {
+                    Id = Guid.NewGuid(),
+                    RegimenDayId = copy.Id,
+                    ExerciseId = item.ExerciseId,
+                    SortOrder = copy.Exercises.Count,
+                    TargetSets = item.TargetSets,
+                    TargetReps = item.TargetReps,
+                    TargetRepsMin = item.TargetRepsMin,
+                    TargetRepsMax = item.TargetRepsMax,
+                    TargetWeight = item.TargetWeight,
+                    TargetRpe = item.TargetRpe,
+                    TargetPercent1Rm = item.TargetPercent1Rm,
+                    RestSeconds = item.RestSeconds,
+                    Notes = item.Notes
+                });
+            }
+
+            days.Insert(days.IndexOf(source) + 1, copy);
+            for (var i = 0; i < days.Count; i++)
+            {
+                days[i].SortOrder = i;
+            }
+
+            db.RegimenDays.Add(copy);
+            await TouchRegimenAsync(db, regimenId, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            return Results.Created($"/regimens/{regimenId}", await LoadDetailAsync(db, regimenId, cancellationToken));
         });
 
         regimens.MapPut("/{regimenId:guid}/days/reorder", async (
@@ -319,7 +376,7 @@ public static class RegimenEndpoints
             }
 
             db.RegimenExercises.Remove(entity);
-            await CompactExerciseOrderAsync(db, dayId, cancellationToken);
+            await CompactExerciseOrderAsync(db, dayId, exerciseId, cancellationToken);
             await TouchRegimenAsync(db, regimenId, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
 
@@ -423,10 +480,10 @@ public static class RegimenEndpoints
         }
     }
 
-    private static async Task CompactDayOrderAsync(WorkoutDbContext db, Guid regimenId, CancellationToken cancellationToken)
+    private static async Task CompactDayOrderAsync(WorkoutDbContext db, Guid regimenId, Guid removedDayId, CancellationToken cancellationToken)
     {
         var days = await db.RegimenDays
-            .Where(x => x.RegimenId == regimenId)
+            .Where(x => x.RegimenId == regimenId && x.Id != removedDayId)
             .OrderBy(x => x.SortOrder)
             .ToListAsync(cancellationToken);
 
@@ -436,10 +493,10 @@ public static class RegimenEndpoints
         }
     }
 
-    private static async Task CompactExerciseOrderAsync(WorkoutDbContext db, Guid dayId, CancellationToken cancellationToken)
+    private static async Task CompactExerciseOrderAsync(WorkoutDbContext db, Guid dayId, Guid removedId, CancellationToken cancellationToken)
     {
         var exercises = await db.RegimenExercises
-            .Where(x => x.RegimenDayId == dayId)
+            .Where(x => x.RegimenDayId == dayId && x.Id != removedId)
             .OrderBy(x => x.SortOrder)
             .ToListAsync(cancellationToken);
 

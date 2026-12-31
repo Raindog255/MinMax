@@ -162,6 +162,7 @@ public static class ProgressEndpoints
                 item => item.Id,
                 _ => new Dictionary<Guid, (string Name, double Contribution, DateTimeOffset LastLoggedAt)>());
 
+            var loads = new List<(string Muscle, Guid SessionId, decimal Load)>();
             foreach (var set in sets)
             {
                 if (!mappingsByExercise.TryGetValue(set.ExerciseId, out var links) || links.Count == 0)
@@ -179,6 +180,7 @@ public static class ProgressEndpoints
                 foreach (var link in links)
                 {
                     var load = stimulus * link.Activation;
+                    loads.Add((link.MuscleGroup.Slug, set.SessionId, load));
                     var decayed = MuscleHeatAnalytics.ApplyDecay(load, ageHours);
                     heatByMuscle[link.MuscleGroupId] = heatByMuscle.GetValueOrDefault(link.MuscleGroupId) + decayed;
 
@@ -200,7 +202,7 @@ public static class ProgressEndpoints
             var rawBySlug = muscleGroups.ToDictionary(
                 item => item.Slug,
                 item => heatByMuscle.GetValueOrDefault(item.Id));
-            var intensities = MuscleHeatAnalytics.NormalizeIntensities(rawBySlug);
+            var intensities = MuscleHeatAnalytics.NormalizeIntensities(rawBySlug, MuscleHeatAnalytics.PeakSessionLoad(loads));
 
             var regions = muscleGroups.Select(group =>
             {

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MinMax.Application;
 using MinMax.Application.Contracts;
 using MinMax.Infrastructure;
 using MinMax.Infrastructure.Entities;
@@ -11,11 +12,18 @@ public static class SessionEndpoints
     {
         var sessions = app.MapGroup("/sessions");
 
-        sessions.MapGet("/", async (HttpContext http, WorkoutDbContext db, int? limit, CancellationToken cancellationToken) =>
+        sessions.MapGet("/", async (HttpContext http, WorkoutDbContext db, int? limit, DateTimeOffset? before, CancellationToken cancellationToken) =>
         {
             var principal = GetPrincipal(http);
             var take = Math.Clamp(limit ?? 20, 1, 100);
-            var items = await Scope(db.Sessions.AsNoTracking(), principal)
+            var query = Scope(db.Sessions.AsNoTracking(), principal);
+            if (before is DateTimeOffset cursor)
+            {
+                var beforeUtc = cursor.ToUniversalTime();
+                query = query.Where(item => item.StartedAt < beforeUtc);
+            }
+
+            var items = await query
                 .Include(item => item.RegimenDay)!.ThenInclude(day => day!.Regimen)
                 .Include(item => item.Sets)
                 .OrderByDescending(item => item.StartedAt)
@@ -101,6 +109,8 @@ public static class SessionEndpoints
             {
                 Id = Guid.NewGuid(),
                 RegimenDayId = day.Id,
+                RegimenDayName = day.Name,
+                RegimenName = day.Regimen.Name,
                 CreatedByUserId = principal?.IsUser == true ? principal.UserId : null,
                 StartedAt = now,
                 Status = SessionStatus.InProgress,
@@ -170,6 +180,9 @@ public static class SessionEndpoints
                 return Results.BadRequest(new { error = "A set cannot be both completed and skipped." });
             }
 
+            // Correcting a logged set must not move it in time: heat and history depend on when it was done.
+            var isCorrection = set.Completed && request.Completed;
+
             set.Reps = request.Reps;
             set.Weight = request.Weight;
             set.Rpe = request.Rpe;
@@ -177,7 +190,10 @@ public static class SessionEndpoints
             set.Completed = request.Completed;
             set.Skipped = request.Skipped;
             set.RestTakenSeconds = request.RestTakenSeconds;
-            set.LoggedAt = DateTimeOffset.UtcNow;
+            if (!isCorrection)
+            {
+                set.LoggedAt = DateTimeOffset.UtcNow;
+            }
 
             await db.SaveChangesAsync(cancellationToken);
 
@@ -240,6 +256,7 @@ public static class SessionEndpoints
 
         app.MapGet("/exercises/{id:guid}/last-performance", async (
             Guid id,
+            Guid? excludeSessionId,
             HttpContext http,
             WorkoutDbContext db,
             CancellationToken cancellationToken) =>
@@ -253,7 +270,12 @@ public static class SessionEndpoints
 
             var setsQuery = db.SessionSets
                 .AsNoTracking()
-                .Where(item => item.ExerciseId == id && (item.Completed || item.Skipped));
+                .Where(item => item.ExerciseId == id && item.Completed);
+
+            if (excludeSessionId is Guid excluded)
+            {
+                setsQuery = setsQuery.Where(item => item.SessionId != excluded);
+            }
 
             if (principal?.IsUser == true && principal.UserId is Guid userId)
             {
@@ -325,20 +347,29 @@ public static class SessionEndpoints
         new(
             session.Id,
             session.RegimenDayId,
-            session.RegimenDay?.Name,
+            session.RegimenDay?.Name ?? session.RegimenDayName,
             session.RegimenDay?.RegimenId,
-            session.RegimenDay?.Regimen?.Name,
+            session.RegimenDay?.Regimen?.Name ?? session.RegimenName,
             session.CreatedByUserId,
             session.StartedAt,
             session.CompletedAt,
             session.Status,
             session.Sets.Count,
-            session.Sets.Count(item => item.Completed || item.Skipped));
+            session.Sets.Count(item => item.Completed || item.Skipped),
+            session.Sets.Count(item => item.Skipped),
+            session.Sets.Where(item => item.Completed && !item.Skipped)
+                .Sum(item => ProgressAnalytics.SetVolume(item.Reps, item.Weight)));
 
     private static SessionDetailDto ToDetail(Session session)
     {
+        // Sets whose prescription was deleted keep their exercises together, in the order they were done.
+        var firstLogged = session.Sets
+            .GroupBy(item => item.ExerciseId)
+            .ToDictionary(group => group.Key, group => group.Min(item => item.LoggedAt));
         var sets = session.Sets
             .OrderBy(item => item.RegimenExercise?.SortOrder ?? int.MaxValue)
+            .ThenBy(item => firstLogged[item.ExerciseId])
+            .ThenBy(item => item.ExerciseId)
             .ThenBy(item => item.SetIndex)
             .Select(ToSetDto)
             .ToList();
@@ -346,9 +377,9 @@ public static class SessionEndpoints
         return new SessionDetailDto(
             session.Id,
             session.RegimenDayId,
-            session.RegimenDay?.Name,
+            session.RegimenDay?.Name ?? session.RegimenDayName,
             session.RegimenDay?.RegimenId,
-            session.RegimenDay?.Regimen?.Name,
+            session.RegimenDay?.Regimen?.Name ?? session.RegimenName,
             session.CreatedByUserId,
             session.StartedAt,
             session.CompletedAt,
@@ -382,7 +413,8 @@ public static class SessionEndpoints
             rx?.TargetWeight,
             rx?.TargetRpe,
             rx?.TargetPercent1Rm,
-            set.LoggedAt);
+            set.LoggedAt,
+            rx?.Notes);
     }
 
     private static string? TrimOrNull(string? value) =>

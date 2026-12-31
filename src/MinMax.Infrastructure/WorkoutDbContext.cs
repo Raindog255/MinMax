@@ -122,6 +122,8 @@ public sealed class WorkoutDbContext : DbContext
             session.HasKey(item => item.Id);
             session.Property(item => item.Status).HasMaxLength(32).IsRequired();
             session.Property(item => item.Notes).HasMaxLength(2000);
+            session.Property(item => item.RegimenDayName).HasMaxLength(200);
+            session.Property(item => item.RegimenName).HasMaxLength(200);
             session.HasOne(item => item.RegimenDay)
                 .WithMany(day => day.Sessions)
                 .HasForeignKey(item => item.RegimenDayId)

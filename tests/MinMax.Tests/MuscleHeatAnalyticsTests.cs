@@ -82,4 +82,25 @@ public sealed class MuscleHeatAnalyticsTests
             new Dictionary<string, double> { ["chest"] = 0.01d });
         Assert.Equal(0d, intensities["chest"]);
     }
+
+    [Fact]
+    public void NormalizeIntensities_with_peak_session_reference_cools_down_over_time()
+    {
+        var monday = Guid.NewGuid();
+        var wednesday = Guid.NewGuid();
+        var peak = MuscleHeatAnalytics.PeakSessionLoad(
+        [
+            ("quads", monday, 600m),
+            ("quads", monday, 400m),
+            ("chest", wednesday, 500m)
+        ]);
+        Assert.Equal(1000d, peak);
+
+        double QuadsAfter(double hours) => MuscleHeatAnalytics.NormalizeIntensities(
+            new Dictionary<string, double> { ["quads"] = MuscleHeatAnalytics.ApplyDecay(1000m, hours) }, peak)["quads"];
+
+        Assert.Equal(1d, QuadsAfter(0), 3);
+        Assert.Equal(0.5d, QuadsAfter(48), 3);
+        Assert.True(QuadsAfter(24 * 7) < 0.1);
+    }
 }
