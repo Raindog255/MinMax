@@ -1,139 +1,194 @@
 @page "/settings"
-@using MinMax.Application.Contracts
 @inject ApiClient Api
+@inject UserSettings Preferences
+@inject WorkoutDeviceService Device
+@inject PwaInstallService Pwa
+@inject AuthSession Session
+@inject UiService Ui
+@inject NavigationManager Nav
 
 <PageTitle>Settings · MinMax</PageTitle>
 
 <div class="page-head">
-    <div>
-        <p class="eyebrow">Preferences</p>
-        <h1>Settings</h1>
-        <p class="lede">Rest-end cues and flat blank mode for the phone runner. Android Chrome first.</p>
-    </div>
+    <h1>Settings</h1>
 </div>
 
-@if (!string.IsNullOrWhiteSpace(_error))
-{
-    <p class="error">@_error</p>
-}
-@if (!string.IsNullOrWhiteSpace(_saved))
-{
-    <p class="muted">@_saved</p>
-}
+<ErrorNotice Message="@_error" OnRetry="@(_ready ? default : EventCallback.Factory.Create(this, LoadAsync))" />
 
-@if (_form is null)
+@if (!_ready)
 {
-    <p>Loading…</p>
+    @if (_error is null)
+    {
+        <Skeleton Rows="5" />
+    }
 }
 else
 {
-    <section class="panel">
-        <EditForm Model="_form" OnValidSubmit="SaveAsync">
-            <div class="grid two">
-                <label>
-                    Weight unit
-                    <InputSelect @bind-Value="_form.WeightUnit">
-                        <option value="lb">lb</option>
-                        <option value="kg">kg</option>
-                    </InputSelect>
-                </label>
-                <label>
-                    Rest-end cue
-                    <InputSelect @bind-Value="_form.RestEndCue">
-                        <option value="both">Vibrate + sound</option>
-                        <option value="vibrate">Vibrate only</option>
-                        <option value="sound">Sound only</option>
-                        <option value="silent">Silent</option>
-                    </InputSelect>
-                </label>
-                <label class="span-2">
-                    Flat blank mode
-                    <InputCheckbox @bind-Value="_form.FlatBlankModeEnabled" />
-                    <span class="muted">When the phone lies flat, show a near-black overlay to save attention (not true backlight dimming).</span>
-                </label>
+    <div class="settings">
+        <section>
+            <h2>Workouts</h2>
+            <div class="setting">
+                <div id="unit-label"><strong>Weight unit</strong><span>Changes the label only. Weights you already saved aren't converted.</span></div>
+                <div class="segmented" role="group" aria-labelledby="unit-label">
+                    @foreach (var unit in new[] { "lb", "kg" })
+                    {
+                        <button type="button" aria-pressed="@Pressed(Preferences.Unit == unit)" @onclick="() => SaveAsync(Preferences.Current with { WeightUnit = unit })">@unit</button>
+                    }
+                </div>
             </div>
-            <div class="actions">
-                <button class="btn primary" type="submit" disabled="@_busy">Save settings</button>
+            <div class="setting">
+                <div id="cue-label"><strong>When rest ends</strong><span>Works while the workout is open and the screen is on.</span></div>
+                <div class="setting-controls">
+                    <div class="segmented" role="group" aria-labelledby="cue-label">
+                        @foreach (var (mode, label) in Cues)
+                        {
+                            <button type="button" aria-pressed="@Pressed(Preferences.Current.RestEndCue == mode)" @onclick="() => SaveAsync(Preferences.Current with { RestEndCue = mode })">@label</button>
+                        }
+                    </div>
+                    <button class="btn" type="button" disabled="@(Preferences.Current.RestEndCue == RestEndCueModes.Silent)" @onclick="() => Device.RestEndCueAsync(Preferences.Current.RestEndCue)">Test it</button>
+                </div>
             </div>
-        </EditForm>
-    </section>
+            <label class="setting switch">
+                <span class="setting-text"><strong>Go black when the phone lies flat</strong><span>Shows only the rest timer. Pick the phone up or tap to wake it.</span></span>
+                <input type="checkbox" checked="@Preferences.Current.FlatBlankModeEnabled" @onchange="args => SaveAsync(Preferences.Current with { FlatBlankModeEnabled = args.Value is true })" />
+            </label>
+            <p class="save-state" role="status">@_status</p>
+        </section>
 
-    <section class="panel">
-        <h2>Platform notes</h2>
-        <ul class="overview-list">
-            <li><strong>Android Chrome:</strong> Screen Wake Lock, Fullscreen, Vibration, and Web Audio work when the page is visible / after a gesture.</li>
-            <li><strong>iOS Safari:</strong> Wake Lock is generally unavailable; vibrate is unavailable; orientation may need a permission prompt; fullscreen is limited.</li>
-            <li><strong>Brightness:</strong> Browsers cannot set display brightness. Blank mode is a black UI overlay only.</li>
-            <li><strong>Install:</strong> Android Chrome → menu → Install app / Add to Home screen. Manifest + service worker ship with the WASM host; phone must reach the UI over localhost/LAN HTTPS or a tunnel.</li>
-        </ul>
-    </section>
+        <section>
+            <h2>This device</h2>
+            @if (_device is { } device)
+            {
+                @if (!device.SecureContext)
+                {
+                    <p class="warn-text">You opened MinMax over plain HTTP, so the browser blocks keeping the screen on, motion sensing and installing. Use an HTTPS address, for example through Tailscale.</p>
+                }
+                <ul class="checks">
+                    @foreach (var (name, ok, detail) in Checks(device))
+                    {
+                        <li class="@(ok ? "ok" : null)"><Icon Name="@(ok ? "check" : "close")" /><span>@name</span><span>@(detail ?? (ok ? "Available" : "Not available here"))</span></li>
+                    }
+                </ul>
+            }
+            @if (Pwa.IsStandalone)
+            {
+                <p>You're using the installed app.</p>
+            }
+            else if (_canInstall)
+            {
+                <button class="btn" type="button" @onclick="InstallAsync">Install MinMax</button>
+            }
+            else
+            {
+                <p>To install on Android, open the Chrome menu and choose Add to Home screen.</p>
+            }
+        </section>
+
+        <section>
+            <h2>Household</h2>
+            <p>Signed in as <strong>@(_me?.DisplayName ?? "unknown")</strong>@(Session.UsingUserToken ? "." : ", the shared household account.")</p>
+            <div class="button-row">
+                <a class="btn" href="invites">Invite someone</a>
+                <a class="btn" href="join">Use an invite code</a>
+                @if (Session.UsingUserToken)
+                {
+                    <button class="btn" type="button" @onclick="AskSwitchAsync">Switch to the household account</button>
+                }
+            </div>
+        </section>
+    </div>
 }
 
+<ConfirmDialog @ref="_confirm" />
+
 @code {
-    private SettingsForm? _form;
-    private bool _busy;
+    private static readonly (string Mode, string Label)[] Cues =
+    [
+        (RestEndCueModes.Both, "Both"),
+        (RestEndCueModes.Vibrate, "Vibrate"),
+        (RestEndCueModes.Sound, "Sound"),
+        (RestEndCueModes.Silent, "Silent")
+    ];
+
+    private DeviceCapabilities? _device;
+    private MeDto? _me;
+    private ConfirmDialog? _confirm;
+    private bool _ready;
+    private bool _canInstall;
+    private string? _status;
     private string? _error;
-    private string? _saved;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        try
-        {
-            var settings = await Api.GetSettingsAsync();
-            if (settings is not null)
-            {
-                _form = new SettingsForm
-                {
-                    WeightUnit = settings.WeightUnit,
-                    RestEndCue = settings.RestEndCue,
-                    FlatBlankModeEnabled = settings.FlatBlankModeEnabled
-                };
-            }
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-    }
-
-    private async Task SaveAsync()
-    {
-        if (_form is null)
-        {
-            return;
-        }
-
-        _busy = true;
         _error = null;
-        _saved = null;
         try
         {
-            var updated = await Api.UpdateSettingsAsync(new UpdateAppSettingsRequest(
-                _form.WeightUnit,
-                _form.RestEndCue,
-                _form.FlatBlankModeEnabled));
-            if (updated is not null)
+            _device = await Device.GetCapabilitiesAsync();
+            await Pwa.InitializeAsync(canInstall => InvokeAsync(() =>
             {
-                _form.WeightUnit = updated.WeightUnit;
-                _form.RestEndCue = updated.RestEndCue;
-                _form.FlatBlankModeEnabled = updated.FlatBlankModeEnabled;
-                _saved = "Saved.";
-            }
+                _canInstall = canInstall;
+                StateHasChanged();
+            }));
+            _canInstall = Pwa.CanInstall;
+            await Preferences.EnsureLoadedAsync();
+            _me = await Api.GetMeAsync();
+            _ready = true;
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
         }
-        finally
+    }
+
+    private async Task SaveAsync(AppSettingsDto next)
+    {
+        _error = null;
+        _status = "Saving…";
+        try
         {
-            _busy = false;
+            await Preferences.UpdateAsync(next);
+            _status = "Saved";
+        }
+        catch (ApiException ex)
+        {
+            _status = null;
+            _error = ex.Message;
         }
     }
 
-    private sealed class SettingsForm
+    private async Task InstallAsync()
     {
-        public string WeightUnit { get; set; } = "lb";
-        public string RestEndCue { get; set; } = "both";
-        public bool FlatBlankModeEnabled { get; set; } = true;
+        await Pwa.PromptAsync();
+        _canInstall = Pwa.CanInstall;
     }
+
+    private async Task AskSwitchAsync()
+    {
+        if (await _confirm!.AskAsync(new ConfirmDialog.Request(
+                "Switch to the household account?",
+                $"The workouts saved as {_me?.DisplayName} won't show in the household account, and this browser can't get back to them. A new invite creates a new person.",
+                "Switch account",
+                Cancel: "Stay signed in")))
+        {
+            await Ui.StoreAsync(AuthSession.UserTokenStorageKey, null);
+            Nav.NavigateTo("", forceLoad: true);
+        }
+    }
+
+    private static IEnumerable<(string Name, bool Ok, string? Detail)> Checks(DeviceCapabilities device) =>
+    [
+        ("Keep the screen on", device.WakeLock, null),
+        ("Vibrate", device.Vibrate, null),
+        ("Sense lying flat", device.Motion is "granted" or "prompt", device.Motion switch
+        {
+            "prompt" => "Asks in your next workout",
+            "denied" => "Blocked in site settings",
+            _ => null
+        }),
+        ("Full screen", device.Fullscreen, null)
+    ];
+
+    private static string Pressed(bool on) => on ? "true" : "false";
 }

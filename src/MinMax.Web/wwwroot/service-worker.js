@@ -1,17 +1,18 @@
 // Development service worker: cache shell + Blazor framework assets for offline reopen.
 // Network-first so local rebuilds still win when online. API calls are never cached.
-const STATIC_CACHE = 'minmax-static-v2';
+const STATIC_CACHE = 'minmax-static-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/app.css',
-  './css/bootstrap/bootstrap.min.css',
+  './fonts/archivo-var.woff2',
   './favicon.png',
   './icon-192.png',
   './icon-512.png',
   './icon-192-maskable.png',
   './icon-512-maskable.png',
+  './js/ui.js',
   './js/lib/chart.umd.min.js',
   './js/charts.js',
   './js/workoutRunner.js',

@@ -1,0 +1,44 @@
+@inject UiService Ui
+
+<dialog id="@_id" class="sheet" aria-labelledby="@($"{_id}-title")" @onclose="() => _answer?.TrySetResult(false)">
+    @if (_request is not null)
+    {
+        <h2 id="@($"{_id}-title")">@_request.Title</h2>
+        <p>@_request.Body</p>
+        <div class="sheet-actions">
+            <button class="btn @(_request.Danger ? "danger-fill" : "go")" type="button" @onclick="ConfirmAsync">@_request.Confirm</button>
+            <button class="btn" type="button" autofocus @onclick="CloseAsync">@_request.Cancel</button>
+        </div>
+    }
+</dialog>
+
+@code {
+    private readonly string _id = $"confirm-{Guid.NewGuid():N}";
+    private Request? _request;
+    private TaskCompletionSource<bool>? _answer;
+
+    /// <summary>Returns true if the user confirms, false on Cancel or Esc.</summary>
+    public async Task<bool> AskAsync(Request request)
+    {
+        _request = request;
+        _answer = new TaskCompletionSource<bool>();
+        StateHasChanged();
+        await Ui.OpenDialogAsync(_id);
+        return await _answer.Task;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        _answer?.TrySetResult(true);
+        await CloseAsync();
+    }
+
+    private async Task CloseAsync() => await Ui.CloseDialogAsync(_id);
+
+    public sealed record Request(
+        string Title,
+        string Body,
+        string Confirm,
+        bool Danger = true,
+        string Cancel = "Cancel");
+}

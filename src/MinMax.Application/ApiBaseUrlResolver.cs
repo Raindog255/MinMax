@@ -19,8 +19,14 @@ public static class ApiBaseUrlResolver
 
         if (IsLoopbackHost(apiUri.Host) && !IsLoopbackHost(pageUri.Host))
         {
-            // Keep API scheme/port from config; only swap the host to the phone-reachable address.
-            var rewritten = new UriBuilder(apiUri) { Host = pageUri.Host };
+            // Keep the configured port and swap the host to the phone-reachable address. An HTTPS page
+            // has to call an HTTPS API, because browsers block plain HTTP calls from it.
+            var rewritten = new UriBuilder(apiUri)
+            {
+                Host = pageUri.Host,
+                Scheme = pageUri.Scheme == Uri.UriSchemeHttps ? Uri.UriSchemeHttps : apiUri.Scheme,
+                Port = apiUri.Port
+            };
             return EnsureTrailingSlash(rewritten.Uri.ToString());
         }
 

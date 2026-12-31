@@ -1,89 +1,71 @@
 @page "/join"
 @page "/join/{Code}"
-@using MinMax.Application.Contracts
 @inject ApiClient Api
 @inject AuthSession Session
-@inject IJSRuntime Js
+@inject UiService Ui
 
 <PageTitle>Join · MinMax</PageTitle>
 
-<div class="page-head">
-    <div>
-        <p class="eyebrow">Redeem invite</p>
-        <h1>Join MinMax</h1>
-        <p class="lede">Enter the invite code and a display name. You’ll get a personal access token (also stored in this browser). The household API key path stays unchanged for Luke.</p>
-    </div>
-</div>
-
-@if (!string.IsNullOrWhiteSpace(_error))
-{
-    <p class="error">@_error</p>
-}
-
 @if (_result is not null)
 {
-    <section class="panel">
-        <h2>Welcome, @_result.User.DisplayName</h2>
-        <p class="muted">Save this access token — it is only shown once. Use it as <code>Authorization: Bearer …</code> instead of the shared API key.</p>
-        <p><code class="token-box">@_result.AccessToken</code></p>
-        <div class="actions">
-            <button class="btn" type="button" @onclick="CopyTokenAsync">Copy token</button>
-            <a class="btn primary" href="">Home</a>
+    <div class="page-head">
+        <h1>You're in, @_result.User.DisplayName</h1>
+        <p>This browser is signed in as you. Your workouts are your own; regimens and exercises are shared.</p>
+    </div>
+    <a class="btn go big" href="">Go to Train</a>
+    <details class="field token">
+        <summary>Access token for scripts or another device</summary>
+        <p>It's only shown now. Anyone who has it can act as you.</p>
+        <div class="copy-box">
+            <code>@_result.AccessToken</code>
+            <button class="btn" type="button" @onclick="CopyAsync">@(_copied ? "Copied" : "Copy token")</button>
         </div>
-    </section>
+    </details>
 }
 else
 {
-    <section class="panel">
-        <EditForm Model="_form" OnValidSubmit="RedeemAsync">
-            <div class="grid two">
-                <label>
-                    Invite code
-                    <InputText @bind-Value="_form.Code" required />
-                </label>
-                <label>
-                    Display name
-                    <InputText @bind-Value="_form.DisplayName" required />
-                </label>
-            </div>
-            <div class="actions">
-                <button class="btn primary" type="submit" disabled="@_busy">Redeem invite</button>
-            </div>
-        </EditForm>
-    </section>
+    <div class="page-head">
+        <h1>Join MinMax</h1>
+        <p>Pick the name your workouts are saved under.</p>
+    </div>
+    <ErrorNotice Message="@_error" />
+    <form class="narrow" @onsubmit="RedeemAsync">
+        <label class="field"><span>Your name</span><input type="text" maxlength="100" autocomplete="given-name" @bind="_name" /></label>
+        <label class="field"><span>Invite code</span><input type="text" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="_code" /></label>
+        <button class="btn go big" type="submit" disabled="@_busy">Join</button>
+    </form>
 }
 
 @code {
     [Parameter] public string? Code { get; set; }
 
-    private readonly JoinForm _form = new();
+    private string _code = string.Empty;
+    private string _name = string.Empty;
     private RedeemInviteResponse? _result;
+    private bool _copied;
     private bool _busy;
     private string? _error;
 
-    protected override void OnParametersSet()
-    {
-        if (!string.IsNullOrWhiteSpace(Code))
-        {
-            _form.Code = Code;
-        }
-    }
+    protected override void OnParametersSet() => _code = Code ?? _code;
 
     private async Task RedeemAsync()
     {
+        _error = string.IsNullOrWhiteSpace(_name) ? "Enter your name."
+            : string.IsNullOrWhiteSpace(_code) ? "Enter the invite code from your link."
+            : null;
+        if (_error is not null || _busy)
+        {
+            return;
+        }
+
         _busy = true;
-        _error = null;
         try
         {
-            _result = await Api.RedeemInviteAsync(new RedeemInviteRequest(_form.Code, _form.DisplayName));
-            if (_result is not null)
-            {
-                Session.UseUserToken(_result.AccessToken);
-                await Js.InvokeVoidAsync("localStorage.setItem", AuthSession.UserTokenStorageKey, _result.AccessToken);
-                await Js.InvokeVoidAsync("localStorage.setItem", "minmax.userDisplayName", _result.User.DisplayName);
-            }
+            _result = await Api.RedeemInviteAsync(new RedeemInviteRequest(_code.Trim(), _name.Trim()));
+            Session.UseUserToken(_result!.AccessToken);
+            await Ui.StoreAsync(AuthSession.UserTokenStorageKey, _result.AccessToken);
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
         }
@@ -93,19 +75,5 @@ else
         }
     }
 
-    private async Task CopyTokenAsync()
-    {
-        if (_result is null)
-        {
-            return;
-        }
-
-        await Js.InvokeVoidAsync("navigator.clipboard.writeText", _result.AccessToken);
-    }
-
-    private sealed class JoinForm
-    {
-        public string Code { get; set; } = string.Empty;
-        public string DisplayName { get; set; } = string.Empty;
-    }
+    private async Task CopyAsync() => _copied = await Ui.CopyAsync(_result!.AccessToken);
 }

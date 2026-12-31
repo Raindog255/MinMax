@@ -3,6 +3,7 @@ using MinMax.Application;
 using MinMax.Application.Contracts;
 using MinMax.Infrastructure;
 using MinMax.Infrastructure.Entities;
+using static MinMax.Service.SessionOwnership;
 
 namespace MinMax.Service;
 
@@ -22,7 +23,7 @@ public static class ProgressEndpoints
             var fromUtc = from?.ToUniversalTime();
             var toUtc = to?.ToUniversalTime();
 
-            var sessionsQuery = Scope(db.Sessions.AsNoTracking(), principal)
+            var sessionsQuery = db.Sessions.AsNoTracking().OwnedBy(principal)
                 .Include(item => item.RegimenDay)
                 .Include(item => item.Sets)
                     .ThenInclude(set => set.Exercise)
@@ -47,8 +48,7 @@ public static class ProgressEndpoints
                 {
                     var completed = session.Sets.Where(set => set.Completed && !set.Skipped).ToList();
                     var volume = completed.Sum(set => ProgressAnalytics.SetVolume(set.Reps, set.Weight));
-                    var label = session.RegimenDay?.Name
-                        ?? session.StartedAt.ToLocalTime().ToString("MMM d");
+                    var label = session.RegimenDay?.Name ?? session.RegimenDayName ?? "Workout";
                     return new SessionVolumePointDto(
                         session.Id,
                         session.StartedAt,
@@ -141,27 +141,23 @@ public static class ProgressEndpoints
                 .GroupBy(item => item.ExerciseId)
                 .ToDictionary(group => group.Key, group => group.ToList());
 
-            var setsQuery = db.SessionSets
+            var sets = await db.SessionSets
                 .AsNoTracking()
+                .OwnedBy(principal)
                 .Include(set => set.Session)
                 .Include(set => set.Exercise)
                 .Where(set => set.Completed && !set.Skipped)
                 .Where(set => set.LoggedAt >= lookbackStart && set.LoggedAt <= asOfUtc)
                 .Where(set => set.Session.Status != SessionStatus.Abandoned
-                    || (set.Completed && !set.Skipped));
-
-            if (principal?.IsUser == true && principal.UserId is Guid userId)
-            {
-                setsQuery = setsQuery.Where(set => set.Session.CreatedByUserId == userId);
-            }
-
-            var sets = await setsQuery.ToListAsync(cancellationToken);
+                    || (set.Completed && !set.Skipped))
+                .ToListAsync(cancellationToken);
 
             var heatByMuscle = muscleGroups.ToDictionary(item => item.Id, _ => 0d);
             var contributors = muscleGroups.ToDictionary(
                 item => item.Id,
                 _ => new Dictionary<Guid, (string Name, double Contribution, DateTimeOffset LastLoggedAt)>());
 
+            var loads = new List<(string Muscle, Guid SessionId, decimal Load)>();
             foreach (var set in sets)
             {
                 if (!mappingsByExercise.TryGetValue(set.ExerciseId, out var links) || links.Count == 0)
@@ -179,6 +175,7 @@ public static class ProgressEndpoints
                 foreach (var link in links)
                 {
                     var load = stimulus * link.Activation;
+                    loads.Add((link.MuscleGroup.Slug, set.SessionId, load));
                     var decayed = MuscleHeatAnalytics.ApplyDecay(load, ageHours);
                     heatByMuscle[link.MuscleGroupId] = heatByMuscle.GetValueOrDefault(link.MuscleGroupId) + decayed;
 
@@ -200,7 +197,7 @@ public static class ProgressEndpoints
             var rawBySlug = muscleGroups.ToDictionary(
                 item => item.Slug,
                 item => heatByMuscle.GetValueOrDefault(item.Id));
-            var intensities = MuscleHeatAnalytics.NormalizeIntensities(rawBySlug);
+            var intensities = MuscleHeatAnalytics.NormalizeIntensities(rawBySlug, MuscleHeatAnalytics.PeakSessionLoad(loads));
 
             var regions = muscleGroups.Select(group =>
             {
@@ -232,18 +229,5 @@ public static class ProgressEndpoints
                 MuscleHeatAnalytics.LookbackDays,
                 regions));
         });
-    }
-
-    private static AuthPrincipal? GetPrincipal(HttpContext http) =>
-        http.Items[AuthPrincipal.HttpContextItemKey] as AuthPrincipal;
-
-    private static IQueryable<Session> Scope(IQueryable<Session> query, AuthPrincipal? principal)
-    {
-        if (principal?.IsUser == true && principal.UserId is Guid userId)
-        {
-            return query.Where(item => item.CreatedByUserId == userId);
-        }
-
-        return query;
     }
 }

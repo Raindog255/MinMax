@@ -57,7 +57,12 @@ if ($tail.Count -eq 0) {
     }
     Write-Host ""
     Write-Host "Tip: open the Web URL on your phone; Api:BaseUrl localhost is rewritten to this host automatically."
+    Write-Host ""
+    Write-Host "Set up HTTPS with 'tailscale serve'? Then use only the HTTPS URL that 'tailscale serve status' shows" -ForegroundColor Yellow
+    Write-Host "(port 8443). The http:// Tailscale URLs above should load the page but not its data." -ForegroundColor Yellow
+    Write-Host "Steps: README, 'HTTPS through Tailscale'."
 }
 
 Write-Host ""
-Write-Host "If the phone cannot connect, run (admin): .\scripts\allow-lan-firewall.ps1"
+Write-Host "If the phone cannot connect over LAN, run (admin): .\scripts\allow-lan-firewall.ps1"
+Write-Host "Its rules skip networks Windows has set to Public. The Tailscale HTTPS route doesn't need it."

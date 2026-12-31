@@ -1,476 +1,565 @@
-@page "/workout"
 @page "/workout/{SessionId:guid}"
-@using MinMax.Application.Contracts
-@using System.Globalization
+@layout RunnerLayout
+@using System.Text.Json
 @implements IAsyncDisposable
 @inject ApiClient Api
 @inject WorkoutDeviceService Device
+@inject UserSettings Settings
+@inject UiService Ui
 @inject NavigationManager Nav
 
-<PageTitle>Workout · MinMax</PageTitle>
+<PageTitle>@(Session?.RegimenDayName ?? "Workout") · MinMax</PageTitle>
 
-<div id="workout-runner" class="@RunnerCssClass">
-@if (!string.IsNullOrWhiteSpace(_error))
+@if (Session is null)
 {
-    <p class="error">@_error</p>
-}
-
-@if (_loading)
-{
-    <p>Loading workout…</p>
-}
-else if (Session is null)
-{
-    <section class="panel">
-        <h1>Start a workout</h1>
-        <p class="lede">Pick a regimen day to begin. An in-progress session resumes automatically after refresh.</p>
-        @if (_inProgress is not null)
+    <main class="runner runner-empty">
+        <h1 class="sr-only">Workout</h1>
+        @if (_error is null)
         {
-            <div class="actions">
-                <button class="btn primary" type="button" @onclick="() => ResumeAsync(_inProgress.Id)">
-                    Resume @_inProgress.RegimenDayName
-                </button>
-            </div>
-        }
-
-        @if (_regimens.Count == 0)
-        {
-            <p class="muted">No regimens yet. Design one first.</p>
+            <Skeleton Rows="4" />
         }
         else
         {
-            @foreach (var regimen in _regimens)
-            {
-                <section class="panel day">
-                    <h2>@regimen.Name</h2>
-                    @if (regimen.Days.Count == 0)
-                    {
-                        <p class="muted">No days.</p>
-                    }
-                    else
-                    {
-                        <div class="start-grid">
-                            @foreach (var day in regimen.Days)
-                            {
-                                <button class="btn primary start-day" type="button" disabled="@(_busy || day.Exercises.Count == 0)"
-                                        @onclick="() => StartDayAsync(day.Id)">
-                                    <strong>@day.Name</strong>
-                                    <span>@day.Exercises.Count exercise(s)</span>
-                                </button>
-                            }
-                        </div>
-                    }
-                </section>
-            }
+            <ErrorNotice Message="@_error" OnRetry="LoadAsync" />
+            <a class="btn" href="">Back to Train</a>
         }
-        <p class="muted limits">Android Chrome first. iOS: Wake Lock / orientation permission / vibrate are limited or unavailable.</p>
-    </section>
+    </main>
 }
 else
 {
-    <div class="runner-top">
-        <div>
-            <p class="eyebrow">@(Session.RegimenName ?? "Workout")</p>
-            <h1>@(Session.RegimenDayName ?? "Session")</h1>
-            <p class="muted">@CompletedCount / @Session.Sets.Count sets · wake lock @(_wakeLockOk ? "on" : "off")</p>
-        </div>
-        <div class="actions">
-            <button class="btn" type="button" @onclick="ToggleBlankManualAsync">@(_blankMode ? "Show UI" : "Blank")</button>
-            <button class="btn" type="button" @onclick="RequestFullscreenAsync">Fullscreen</button>
-            <button class="btn danger" type="button" disabled="@_busy" @onclick="AbandonAsync">Abandon</button>
-            <button class="btn primary" type="button" disabled="@_busy" @onclick="CompleteAsync">Finish</button>
-        </div>
-    </div>
+    <main id="workout-runner" class="runner @(Resting ? "is-resting" : null)">
+        <header class="runner-bar">
+            <a class="icon-btn" href="" aria-label="Leave workout open and go to Train"><Icon Name="left" /></a>
+            <button class="runner-title" type="button" @onclick="OpenPlanAsync">
+                <strong>@(Session.RegimenDayName ?? "Workout")</strong>
+                <span>@DoneCount of @Session.Sets.Count sets <Icon Name="chevron" /></span>
+            </button>
+            <button class="icon-btn" type="button" aria-label="Workout options" @onclick="OpenMenuAsync"><Icon Name="more" /></button>
+        </header>
 
-    @if (_restRemaining is int remaining)
-    {
-        <section class="rest-timer @(remaining == 0 ? "done" : null)">
-            <p class="eyebrow">Rest</p>
-            <div class="rest-digits">@FormatSeconds(remaining)</div>
-            <div class="actions">
-                <button class="btn" type="button" @onclick="() => AdjustRest(-15)">−15s</button>
-                <button class="btn" type="button" @onclick="() => AdjustRest(15)">+15s</button>
-                <button class="btn primary" type="button" @onclick="SkipRest">Skip rest</button>
-            </div>
-        </section>
-    }
-
-    @if (CurrentSet is null)
-    {
-        <section class="panel">
-            <h2>All sets logged</h2>
-            <p class="lede">Finish the session or review history.</p>
-            <div class="actions">
-                <button class="btn primary" type="button" disabled="@_busy" @onclick="CompleteAsync">Finish workout</button>
-                <a class="btn" href="history">History</a>
-            </div>
-        </section>
-    }
-    else
-    {
-        <section class="panel set-card">
-            <p class="eyebrow">Set @CurrentSet.SetIndex · @_currentExerciseIndex / @_exerciseGroups.Count</p>
-            <h2>@CurrentSet.ExerciseName</h2>
-            <p class="prescription">
-                Target:
-                @FormatTarget(CurrentSet)
-                @if (CurrentSet.PrescribedRestSeconds is int rest)
-                {
-                    <span>· @rest s rest</span>
-                }
-            </p>
-            @if (_lastPerformance is not null && _lastPerformance.LastSets.Count > 0)
+        <div class="set-track" aria-hidden="true">
+            @foreach (var group in Groups)
             {
-                <p class="muted">Last:
-                    @string.Join(", ", _lastPerformance.LastSets.Where(s => s.Completed).Select(s =>
-                        $"{s.Weight?.ToString("0.##") ?? "—"}×{s.Reps?.ToString() ?? "—"}"))
-                </p>
+                <span style="flex-grow:@group.Sets.Count">
+                    @foreach (var set in group.Sets)
+                    {
+                        <i class="@(set.Completed ? "done" : set.Skipped ? "skipped" : set.Id == Active?.Id ? "now" : null)"></i>
+                    }
+                </span>
             }
+        </div>
 
-            <div class="grid two log-grid">
-                <label>
-                    Weight (lbs)
-                    <InputNumber @bind-Value="_log.Weight" />
-                </label>
-                <label>
-                    Reps
-                    <InputNumber @bind-Value="_log.Reps" />
-                </label>
-                <label>
-                    RPE
-                    <InputNumber @bind-Value="_log.Rpe" />
-                </label>
-                <label>
-                    %1RM
-                    <InputNumber @bind-Value="_log.Percent1Rm" />
-                </label>
-            </div>
-            <div class="actions big-actions">
-                <button class="btn primary large" type="button" disabled="@_busy" @onclick="CompleteSetAsync">Complete set</button>
-                <button class="btn large" type="button" disabled="@_busy" @onclick="SkipSetAsync">Skip</button>
-            </div>
-        </section>
+        <ErrorNotice Message="@_error" />
 
-        <section class="panel">
-            <h3>Upcoming</h3>
-            <ol class="upcoming">
-                @foreach (var set in UpcomingSets.Take(6))
+        @if (Active is null)
+        {
+            <section class="stage finish">
+                <h1>All sets done</h1>
+                <dl class="stat-row">
+                    <div><dt>Time</dt><dd>@Elapsed</dd></div>
+                    <div><dt>Sets</dt><dd>@Session.Sets.Count(item => item.Completed)</dd></div>
+                    <div><dt>Volume</dt><dd>@Volume.ToString("N0") <small>@Settings.Unit</small></dd></div>
+                </dl>
+                <button class="btn" type="button" @onclick="OpenPlanAsync">Review or fix a set</button>
+            </section>
+            <section class="dock">
+                <button class="btn go log-btn" type="button" disabled="@_busy" @onclick="CompleteAsync">Finish workout</button>
+            </section>
+        }
+        else
+        {
+            <section class="stage">
+                @if (Resting)
                 {
-                    <li class="@(set.Completed ? "done" : set.Skipped ? "skipped" : null)">
-                        <strong>@set.ExerciseName</strong> · set @set.SetIndex
-                        @if (set.Completed)
-                        {
-                            <span>@set.Weight?.ToString("0.##") × @set.Reps</span>
-                        }
-                        else if (set.Skipped)
-                        {
-                            <span>skipped</span>
-                        }
-                    </li>
+                    <div class="rest-face">
+                        <h2>Rest</h2>
+                        <div class="rest-digits" role="timer" aria-label="@($"{PrescriptionText.Rest(_remaining)} of rest left")">@PrescriptionText.Rest(_remaining)</div>
+                        <div class="rest-bar" aria-hidden="true"><i style="width:@((_rest!.FractionLeft(DateTimeOffset.UtcNow) * 100).ToString("0.#", CultureInfo.InvariantCulture))%"></i></div>
+                        <div class="rest-actions">
+                            <button class="btn" type="button" aria-label="15 seconds less rest" @onclick="() => AdjustRestAsync(-15)">−15s</button>
+                            <button class="btn" type="button" aria-label="15 seconds more rest" @onclick="() => AdjustRestAsync(15)">+15s</button>
+                            <button class="btn" type="button" @onclick="SkipRestAsync">Skip rest</button>
+                        </div>
+                    </div>
+                    @if (LastLogged is { } logged)
+                    {
+                        <button class="logged-line" type="button" @onclick="() => BeginFixAsync(logged)">
+                            <Icon Name="check" />
+                            <span>@logged.ExerciseName, set @logged.SetIndex: <strong>@Performed(logged)</strong></span>
+                            <span class="link">Fix</span>
+                        </button>
+                    }
+                    <div class="up-next">
+                        <h1>@Active.ExerciseName</h1>
+                        <p>Next: set @Active.SetIndex of @ActiveGroup!.Sets.Count · @Target(Active)</p>
+                    </div>
                 }
-            </ol>
-        </section>
-    }
+                else
+                {
+                    <div class="lift-head">
+                        <h1>@Active.ExerciseName</h1>
+                        <p>@ActiveGroup!.Sets.Count × @Target(Active)</p>
+                        @if (!string.IsNullOrWhiteSpace(Active.PrescriptionNotes))
+                        {
+                            <p class="cue">@Active.PrescriptionNotes</p>
+                        }
+                        @if (_rest is not null && _fixing is null && _overrun > 0)
+                        {
+                            <p class="rest-over">Rest over · @PrescriptionText.Rest(_overrun) ago</p>
+                        }
+                    </div>
+                    <table class="ledger">
+                        <thead>
+                            <tr><th scope="col">Set</th><th scope="col">Last time</th><th scope="col">Today</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var set in ActiveGroup.Sets)
+                            {
+                                var now = set.Id == Active.Id;
+                                <tr class="@(now ? "now" : set.Completed || set.Skipped ? "done" : null)" aria-current="@(now ? "step" : null)">
+                                    <th scope="row">@set.SetIndex</th>
+                                    <td>@LastTime(set)</td>
+                                    <td>
+                                        @if (set.Completed || set.Skipped)
+                                        {
+                                            <button type="button" aria-label="@($"Fix set {set.SetIndex}: {(set.Skipped ? "skipped" : Performed(set))}")" @onclick="() => BeginFixAsync(set)">
+                                                @(set.Skipped ? "Skipped" : Performed(set))
+                                                <Icon Name="@(set.Skipped ? "right" : "check")" />
+                                            </button>
+                                        }
+                                        else if (now)
+                                        {
+                                            <span>Now</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="quiet">@Target(set, brief: true)</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    @if (_fixing is null && NextGroup is { } next)
+                    {
+                        <button class="logged-line" type="button" @onclick="OpenPlanAsync">
+                            <span>Then <strong>@next.Name</strong></span>
+                            <span class="link">Change order</span>
+                        </button>
+                    }
+                }
+            </section>
+
+            <section class="dock" aria-label="@(_fixing is null ? "Log this set" : "Fix a logged set")">
+                @if (_fixing is not null)
+                {
+                    <p class="dock-title">Fixing set @_fixing.SetIndex</p>
+                }
+                <Stepper Label="@($"Weight, {Settings.Unit}")" Value="_log.Weight" ValueChanged="SetWeight"
+                         Step="SetPrefill.WeightStep(Settings.Unit, _log.Weight)" Placeholder="Body" />
+                <Stepper Label="Reps" Value="_log.Reps" ValueChanged="value => _log.Reps = (int?)value"
+                         Whole Max="PrescriptionText.MaxReps" Placeholder="0" />
+                <div class="rpe" role="group" aria-label="@RpeLabel">
+                    <span aria-hidden="true">
+                        RPE
+                        @if (JustLogged is not null)
+                        {
+                            <small>set @JustLogged.SetIndex</small>
+                        }
+                        else if (Active.TargetRpe is not null)
+                        {
+                            <small>aim @PrescriptionText.Number(Active.TargetRpe)</small>
+                        }
+                    </span>
+                    @foreach (var value in RpeChoices)
+                    {
+                        var aim = value == RatedSet?.TargetRpe;
+                        <button type="button" class="@(aim ? "aim" : null)" aria-pressed="@(value == Rating ? "true" : "false")"
+                                aria-label="@($"RPE {PrescriptionText.Number(value)}{(aim ? ", the target" : null)}")"
+                                @onclick="() => RateAsync(value)">@PrescriptionText.Number(value)</button>
+                    }
+                </div>
+                @if (_showPercent || Active.TargetPercent1Rm is not null)
+                {
+                    <div class="percent">
+                        <label for="log-percent">% of 1RM</label>
+                        @if (PlannedPercent is { } planned)
+                        {
+                            <button class="btn" type="button" aria-pressed="@(_log.Percent1Rm == planned ? "true" : "false")"
+                                    @onclick="() => _log.Percent1Rm = _log.Percent1Rm == planned ? null : planned">Use @PrescriptionText.Number(planned)</button>
+                        }
+                        <input id="log-percent" type="text" inputmode="decimal" data-select autocomplete="off" placeholder="–"
+                               @bind:get="PrescriptionText.Number(_log.Percent1Rm)" @bind:set="SetPercent" />
+                    </div>
+                }
+                @if (_fixing is null)
+                {
+                    <div class="dock-actions">
+                        <button class="btn" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: true)">Skip set</button>
+                        <button class="btn log-btn @(Resting ? "early" : "go")" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: false)">
+                            Log set @Active.SetIndex
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <div class="dock-actions three">
+                        <button class="btn" type="button" @onclick="CancelFix">Cancel</button>
+                        <button class="btn" type="button" disabled="@_busy" @onclick="UndoSetAsync">Undo set</button>
+                        <button class="btn go" type="button" disabled="@_busy" @onclick="() => SaveAsync(skipped: false)">Save fix</button>
+                    </div>
+                }
+            </section>
+        }
+
+        <p class="sr-only" role="status">@_announcement</p>
+    </main>
+
+    <dialog id="runner-plan" class="sheet" aria-labelledby="runner-plan-title">
+        <h2 id="runner-plan-title">Today's exercises</h2>
+        <p>Pick one to do next if the equipment you need is taken.</p>
+        <ul class="plan-list">
+            @foreach (var group in Groups)
+            {
+                var done = group.Sets.Count(item => item.Completed || item.Skipped);
+                <li>
+                    <button type="button" class="@(group.Key == ActiveGroup?.Key ? "now" : null)" @onclick="() => FocusGroupAsync(group)">
+                        <strong>@group.Name</strong>
+                        <span>@done of @group.Sets.Count sets</span>
+                        @if (done == group.Sets.Count)
+                        {
+                            <Icon Name="check" />
+                        }
+                    </button>
+                </li>
+            }
+        </ul>
+        <button class="btn" type="button" @onclick='() => Ui.CloseDialogAsync("runner-plan")'>Close</button>
+    </dialog>
+
+    <dialog id="runner-menu" class="sheet" aria-labelledby="runner-menu-title">
+        <h2 id="runner-menu-title">Workout options</h2>
+        <p class="@(_wakeLockOk ? null : "warn")">
+            @(_wakeLockOk
+                ? "The screen will stay on while this workout is open."
+                : _secure
+                    ? "The browser refused to keep the screen on. Battery saver can cause that."
+                    : "The screen may turn off mid-workout. Keeping it on needs an HTTPS address, for example through Tailscale.")
+        </p>
+        <div class="menu-list">
+            <button type="button" @onclick="BlankAsync">Blank the screen <small>Black, with the rest timer. Tap to wake.</small></button>
+            <button type="button" @onclick="FullscreenAsync">Full screen</button>
+            <button type="button" @onclick="TogglePercentAsync">@(_showPercent ? "Hide % of 1RM" : "Log % of 1RM")</button>
+            <button type="button" @onclick="AskFinishAsync">Finish now</button>
+            <button type="button" class="danger" @onclick="AskDiscardAsync">Discard workout</button>
+        </div>
+        <button class="btn" type="button" @onclick='() => Ui.CloseDialogAsync("runner-menu")'>Close</button>
+    </dialog>
+
+    <ConfirmDialog @ref="_confirm" />
 
     @if (_blankMode)
     {
-        <div class="blank-overlay" @onclick="ExitBlankAsync">
-            <div class="blank-pulse"></div>
-            <p>Tap to wake UI</p>
-            @if (_restRemaining is int blankRest)
+        <button type="button" class="blank-overlay" aria-label="Wake the screen" @onclick="WakeAsync">
+            @if (Resting)
             {
-                <div class="blank-rest">@FormatSeconds(blankRest)</div>
+                <span class="blank-digits">@PrescriptionText.Rest(_remaining)</span>
             }
-        </div>
+            else if (_rest is not null && Active is not null)
+            {
+                <span class="blank-digits lit">Go</span>
+            }
+            <span class="blank-hint">Tap to wake</span>
+        </button>
     }
 }
-</div>
 
 @code {
-    [Parameter] public Guid? SessionId { get; set; }
-    [SupplyParameterFromQuery] public Guid? DayId { get; set; }
+    private const string RestKey = "minmax.rest";
+    private static readonly decimal[] BaseRpe = [6m, 7m, 7.5m, 8m, 8.5m, 9m, 9.5m, 10m];
 
+    // After "Log set" the button's meaning changes to the next set, so ignore a double tap.
+    private static readonly TimeSpan DoubleTapGuard = TimeSpan.FromMilliseconds(700);
+
+    [Parameter] public Guid SessionId { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private readonly LogForm _log = new();
+    private readonly Dictionary<Guid, IReadOnlyList<SessionSetDto>> _lastTime = [];
     private SessionDetailDto? Session;
-    private SessionDetailDto? _inProgress;
-    private List<RegimenDetailDto> _regimens = [];
-    private AppSettingsDto? _settings;
-    private ExerciseLastPerformanceDto? _lastPerformance;
-    private readonly List<IGrouping<Guid, SessionSetDto>> _exerciseGroups = [];
-    private LogForm _log = new();
-    private bool _loading = true;
+    private ConfirmDialog? _confirm;
+    private SessionSetDto? _fixing;
+    private Guid? _focusKey;
+    private RestClock? _rest;
+    private int _remaining;
+    private int _overrun;
+    private bool _cueDue;
     private bool _busy;
+    private bool _guarded;
+    private bool _showPercent;
     private bool _wakeLockOk;
+    private bool _secure;
     private bool _blankMode;
     private bool _flatBlank;
     private string? _error;
-    private int? _restRemaining;
-    private int _restStartedSeconds;
-    private System.Threading.Timer? _restTimer;
-    private Guid? _loadedLastExerciseId;
-    private int _currentExerciseIndex;
+    private string? _announcement;
 
-    private string RunnerCssClass =>
-        Session is null ? "workout-picker" : $"workout-active{(_blankMode ? " is-blank" : string.Empty)}";
+    private List<ExerciseGroup> Groups => Session is null
+        ? []
+        : Session.Sets
+            .GroupBy(item => item.RegimenExerciseId ?? item.ExerciseId)
+            .Select(group => new ExerciseGroup(group.Key, group.First().ExerciseName, group.OrderBy(item => item.SetIndex).ToList()))
+            .ToList();
 
-    private SessionSetDto? CurrentSet =>
-        Session?.Sets.FirstOrDefault(item => !item.Completed && !item.Skipped);
+    private static bool IsOpen(SessionSetDto set) => !set.Completed && !set.Skipped;
 
-    private IEnumerable<SessionSetDto> UpcomingSets =>
-        Session?.Sets.Where(item => !item.Completed && !item.Skipped).Skip(1)
-        ?? Enumerable.Empty<SessionSetDto>();
+    private static Guid KeyOf(SessionSetDto set) => set.RegimenExerciseId ?? set.ExerciseId;
 
-    private int CompletedCount =>
-        Session?.Sets.Count(item => item.Completed || item.Skipped) ?? 0;
+    /// <summary>The set the log controls act on: one being fixed, else the next open one.</summary>
+    private SessionSetDto? Active => _fixing ?? NextOpen;
 
-    protected override async Task OnInitializedAsync()
+    private SessionSetDto? NextOpen =>
+        Session?.Sets.FirstOrDefault(item => KeyOf(item) == _focusKey && IsOpen(item))
+        ?? Session?.Sets.FirstOrDefault(IsOpen);
+
+    private ExerciseGroup? ActiveGroup => Active is { } set ? Groups.First(group => group.Key == KeyOf(set)) : null;
+
+    private ExerciseGroup? NextGroup => Groups.FirstOrDefault(group => group.Key != ActiveGroup?.Key && group.Sets.Any(IsOpen));
+
+    private SessionSetDto? LastLogged => Session?.Sets.Where(item => item.Completed).MaxBy(item => item.LoggedAt);
+
+    private bool Resting => _fixing is null && _remaining > 0;
+
+    private bool Locked => _busy || _guarded;
+
+    private int DoneCount => Session!.Sets.Count(item => !IsOpen(item));
+
+    private decimal Volume => Session!.Sets.Where(item => item.Completed).Sum(item => ProgressAnalytics.SetVolume(item.Reps, item.Weight));
+
+    private string Elapsed
     {
-        _settings = await Api.GetSettingsAsync();
-        await base.OnInitializedAsync();
+        get
+        {
+            var span = DateTimeOffset.UtcNow - Session!.StartedAt;
+            return span.TotalHours >= 1 ? $"{(int)span.TotalHours}h {span.Minutes}m" : $"{Math.Max(1, span.Minutes)} min";
+        }
     }
+
+    /// <summary>
+    /// While resting, the RPE row rates the set just done. A rating tapped then can't be about the next
+    /// set, and saving it there would record an effort that wasn't felt.
+    /// </summary>
+    private SessionSetDto? JustLogged => Resting ? LastLogged : null;
+
+    private SessionSetDto? RatedSet => JustLogged ?? Active;
+
+    private decimal? Rating => JustLogged is { } logged ? logged.Rpe : _log.Rpe;
+
+    private string RpeLabel => JustLogged is { } logged
+        ? $"RPE, how hard {logged.ExerciseName} set {logged.SetIndex} felt. Optional."
+        : "RPE, how hard it felt. Optional.";
+
+    private IEnumerable<decimal> RpeChoices =>
+        BaseRpe.Concat(new[] { Rating, RatedSet?.TargetRpe }.OfType<decimal>()).Distinct().Order();
+
+    /// <summary>What the plan's percentage comes to at the weight on the dial. Offered, never logged by itself.</summary>
+    private decimal? PlannedPercent => Active is { } set ? SetPrefill.PlannedPercent1Rm(set, _log.Weight) : null;
 
     protected override async Task OnParametersSetAsync()
     {
-        _loading = true;
-        _error = null;
-        try
+        if (Session?.Id != SessionId)
         {
-            if (SessionId is Guid sid)
-            {
-                await LoadSessionAsync(sid);
-            }
-            else if (DayId is Guid dayId)
-            {
-                await StartDayAsync(dayId);
-            }
-            else
-            {
-                await LoadPickerAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _loading = false;
+            await LoadAsync();
         }
     }
 
-    private async Task LoadPickerAsync()
+    private async Task LoadAsync()
     {
-        await TeardownDeviceAsync();
-        Session = null;
-        _inProgress = await Api.GetInProgressSessionAsync();
-        var stored = await Device.LoadSessionIdAsync();
-        if (_inProgress is null && Guid.TryParse(stored, out var storedId))
+        _error = null;
+        try
+        {
+            await Settings.EnsureLoadedAsync();
+            var session = await Api.GetSessionAsync(SessionId);
+            if (session?.Status != "in_progress")
+            {
+                await Device.PersistSessionIdAsync(null);
+                Nav.NavigateTo($"history/{SessionId}", replace: true);
+                return;
+            }
+
+            Session = session;
+            await Device.PersistSessionIdAsync(session.Id);
+            await RestoreRestAsync();
+            await PrepareAsync();
+            await Device.SetWorkoutActiveAsync(true);
+            _wakeLockOk = await Device.RequestWakeLockAsync();
+            _secure = (await Device.GetCapabilitiesAsync()).SecureContext;
+            await Device.StartFlatDetectionAsync(OnFlatChangedAsync);
+            _ = RunClockAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task PrepareAsync()
+    {
+        if (NextOpen is not { } set)
+        {
+            return;
+        }
+
+        if (!_lastTime.ContainsKey(set.ExerciseId))
         {
             try
             {
-                var storedSession = await Api.GetSessionAsync(storedId);
-                if (storedSession?.Status == "in_progress")
-                {
-                    _inProgress = storedSession;
-                }
+                var last = await Api.GetLastPerformanceAsync(set.ExerciseId, SessionId);
+                _lastTime[set.ExerciseId] = last?.LastSets ?? [];
             }
-            catch
+            catch (ApiException)
             {
-                await Device.PersistSessionIdAsync(null);
+                // Last time is a hint; logging must keep working without it.
             }
         }
 
-        var summaries = await Api.GetRegimensAsync() ?? [];
-        _regimens = [];
-        foreach (var summary in summaries.Where(item => item.IsActive))
-        {
-            var detail = await Api.GetRegimenAsync(summary.Id);
-            if (detail is not null)
-            {
-                _regimens.Add(detail);
-            }
-        }
+        FillLog(set);
     }
 
-    private async Task ResumeAsync(Guid id)
+    private void FillLog(SessionSetDto set)
     {
-        Nav.NavigateTo($"workout/{id}");
-        await Task.CompletedTask;
+        var last = _lastTime.GetValueOrDefault(set.ExerciseId) ?? [];
+        if (set.Completed)
+        {
+            (_log.Weight, _log.Reps, _log.Rpe, _log.Percent1Rm) = (set.Weight, set.Reps, set.Rpe, set.Percent1Rm);
+            return;
+        }
+
+        // RPE and % of 1RM start empty: a plan's numbers saved untouched would look like real ones.
+        var weight = SetPrefill.Weight(set, Session!.Sets.Where(item => KeyOf(item) == KeyOf(set)), last);
+        (_log.Weight, _log.Reps, _log.Rpe, _log.Percent1Rm) = (weight, SetPrefill.Reps(set, last), null, null);
     }
 
-    private async Task StartDayAsync(Guid dayId)
+    private void SetWeight(decimal? weight)
+    {
+        var followsPlan = _log.Percent1Rm is not null && _log.Percent1Rm == PlannedPercent;
+        _log.Weight = weight;
+        if (followsPlan)
+        {
+            _log.Percent1Rm = PlannedPercent;
+        }
+    }
+
+    private void SetPercent(string? text)
+    {
+        if (PrescriptionText.TryParseNumber(text, 0, 150, out var value))
+        {
+            _log.Percent1Rm = value;
+        }
+    }
+
+    private async Task RateAsync(decimal value)
+    {
+        if (JustLogged is not { } logged)
+        {
+            _log.Rpe = _log.Rpe == value ? null : value;
+            return;
+        }
+
+        if (_busy)
+        {
+            return;
+        }
+
+        decimal? rating = logged.Rpe == value ? null : value;
+        if (await SendAsync(() => Api.UpdateSessionSetAsync(SessionId, logged.Id, new UpdateSessionSetRequest(
+                logged.Reps, logged.Weight, rating, logged.Percent1Rm, Completed: true, Skipped: false, logged.RestTakenSeconds))))
+        {
+            _announcement = rating is null
+                ? $"Set {logged.SetIndex} rating cleared."
+                : $"Set {logged.SetIndex} rated {PrescriptionText.Number(rating)}.";
+        }
+    }
+
+    private async Task SaveAsync(bool skipped)
+    {
+        if (Active is not { } set || _busy)
+        {
+            return;
+        }
+
+        if (!skipped && _log.Reps is null or 0)
+        {
+            _error = "Enter the reps you did, or skip the set.";
+            return;
+        }
+
+        var fixing = _fixing is not null;
+        var now = DateTimeOffset.UtcNow;
+        var saved = await SendAsync(() => Api.UpdateSessionSetAsync(SessionId, set.Id, new UpdateSessionSetRequest(
+            skipped ? null : _log.Reps,
+            skipped ? null : _log.Weight,
+            skipped ? null : _log.Rpe,
+            skipped ? null : _log.Percent1Rm,
+            Completed: !skipped,
+            Skipped: skipped,
+            fixing ? set.RestTakenSeconds : _rest?.TakenSeconds(now))));
+        if (!saved)
+        {
+            return;
+        }
+
+        if (fixing)
+        {
+            _fixing = null;
+            _announcement = $"Set {set.SetIndex} fixed.";
+            await PrepareAsync();
+            return;
+        }
+
+        _focusKey = KeyOf(set);
+        _announcement = skipped ? $"Set {set.SetIndex} skipped." : $"Set {set.SetIndex} logged.";
+        var restSeconds = !skipped && NextOpen is not null ? set.PrescribedRestSeconds ?? 0 : 0;
+        await SetRestAsync(restSeconds > 0 ? RestClock.Start(SessionId, now, restSeconds) : null);
+        await PrepareAsync();
+
+        _guarded = true;
+        StateHasChanged();
+        await Task.Delay(DoubleTapGuard);
+        _guarded = false;
+    }
+
+    private async Task UndoSetAsync()
+    {
+        if (_fixing is not { } set)
+        {
+            return;
+        }
+
+        if (await SendAsync(() => Api.UpdateSessionSetAsync(SessionId, set.Id, new UpdateSessionSetRequest(
+                null, null, null, null, Completed: false, Skipped: false, null))))
+        {
+            _fixing = null;
+            _focusKey = KeyOf(set);
+            _announcement = $"Set {set.SetIndex} is open again.";
+            await SetRestAsync(null);
+            await PrepareAsync();
+        }
+    }
+
+    private async Task<bool> SendAsync(Func<Task<SessionDetailDto?>> send)
     {
         _busy = true;
         _error = null;
         try
         {
-            var session = await Api.StartSessionAsync(new StartSessionRequest(dayId, null));
-            if (session is null)
-            {
-                _error = "Could not start session.";
-                return;
-            }
-
-            Nav.NavigateTo($"workout/{session.Id}", replace: true);
+            Session = await send() ?? Session;
+            return true;
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
-            _error = ex.Message;
-            _inProgress = await Api.GetInProgressSessionAsync();
-            if (_inProgress is not null && SessionId is null)
-            {
-                // Stay on picker so Resume is visible after a conflict.
-                Session = null;
-            }
-        }
-        finally
-        {
-            _busy = false;
-            _loading = false;
-        }
-    }
-
-    private async Task LoadSessionAsync(Guid id)
-    {
-        var session = await Api.GetSessionAsync(id);
-        if (session is null)
-        {
-            _error = "Session not found.";
-            await LoadPickerAsync();
-            return;
-        }
-
-        if (session.Status != "in_progress")
-        {
-            await TeardownDeviceAsync();
-            await Device.PersistSessionIdAsync(null);
-            Nav.NavigateTo("history");
-            return;
-        }
-
-        await ActivateSessionAsync(session);
-    }
-
-    private async Task ActivateSessionAsync(SessionDetailDto session)
-    {
-        Session = session;
-        RebuildGroups();
-        PrefillLog();
-        await Device.PersistSessionIdAsync(session.Id);
-        await Device.SetWorkoutActiveAsync(true);
-        _wakeLockOk = await Device.RequestWakeLockAsync();
-        await Device.StartFlatDetectionAsync(OnFlatChangedAsync);
-        await RefreshLastPerformanceAsync();
-    }
-
-    private void RebuildGroups()
-    {
-        _exerciseGroups.Clear();
-        if (Session is null)
-        {
-            return;
-        }
-
-        _exerciseGroups.AddRange(Session.Sets.GroupBy(item => item.ExerciseId));
-        var current = CurrentSet;
-        if (current is null)
-        {
-            _currentExerciseIndex = _exerciseGroups.Count;
-            return;
-        }
-
-        _currentExerciseIndex = _exerciseGroups.FindIndex(group => group.Key == current.ExerciseId) + 1;
-    }
-
-    private void PrefillLog()
-    {
-        var set = CurrentSet;
-        if (set is null)
-        {
-            _log = new();
-            return;
-        }
-
-        _log = new LogForm
-        {
-            Weight = set.Weight ?? set.TargetWeight,
-            Reps = set.Reps ?? set.TargetReps ?? set.TargetRepsMin,
-            Rpe = set.Rpe ?? set.TargetRpe,
-            Percent1Rm = set.Percent1Rm ?? set.TargetPercent1Rm
-        };
-    }
-
-    private async Task RefreshLastPerformanceAsync()
-    {
-        var set = CurrentSet;
-        if (set is null)
-        {
-            _lastPerformance = null;
-            return;
-        }
-
-        if (_loadedLastExerciseId == set.ExerciseId && _lastPerformance is not null)
-        {
-            return;
-        }
-
-        _lastPerformance = await Api.GetLastPerformanceAsync(set.ExerciseId);
-        _loadedLastExerciseId = set.ExerciseId;
-    }
-
-    private async Task CompleteSetAsync()
-    {
-        await SaveSetAsync(completed: true, skipped: false);
-    }
-
-    private async Task SkipSetAsync()
-    {
-        await SaveSetAsync(completed: false, skipped: true);
-    }
-
-    private async Task SaveSetAsync(bool completed, bool skipped)
-    {
-        if (Session is null || CurrentSet is null)
-        {
-            return;
-        }
-
-        _busy = true;
-        _error = null;
-        try
-        {
-            int? restTaken = _restStartedSeconds > 0 && _restRemaining is int rem
-                ? Math.Max(0, _restStartedSeconds - rem)
-                : null;
-
-            var set = CurrentSet;
-            Session = await Api.UpdateSessionSetAsync(Session.Id, set.Id, new UpdateSessionSetRequest(
-                skipped ? null : _log.Reps,
-                skipped ? null : _log.Weight,
-                skipped ? null : _log.Rpe,
-                skipped ? null : _log.Percent1Rm,
-                completed,
-                skipped,
-                restTaken));
-
-            RebuildGroups();
-            PrefillLog();
-            _loadedLastExerciseId = null;
-            await RefreshLastPerformanceAsync();
-
-            var nextRest = set.PrescribedRestSeconds
-                ?? CurrentSet?.PrescribedRestSeconds;
-            if (completed && nextRest is int seconds && seconds > 0 && CurrentSet is not null)
-            {
-                StartRest(seconds);
-            }
-            else
-            {
-                StopRest();
-            }
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
+            _error = ex.IsOffline ? $"Not saved. {ex.Message}" : ex.Message;
+            return false;
         }
         finally
         {
@@ -478,165 +567,217 @@ else
         }
     }
 
-    private void StartRest(int seconds)
+    private async Task BeginFixAsync(SessionSetDto set)
     {
-        StopRest();
-        _restStartedSeconds = seconds;
-        _restRemaining = seconds;
-        _restTimer = new System.Threading.Timer(async _ =>
-        {
-            if (_restRemaining is null)
-            {
-                return;
-            }
-
-            if (_restRemaining <= 1)
-            {
-                _restRemaining = 0;
-                await InvokeAsync(async () =>
-                {
-                    StopRest(keepZero: true);
-                    await CueRestEndAsync();
-                    StateHasChanged();
-                });
-                return;
-            }
-
-            _restRemaining--;
-            await InvokeAsync(StateHasChanged);
-        }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        await Ui.CloseDialogAsync("runner-plan");
+        _fixing = set;
+        FillLog(set);
     }
 
-    private void StopRest(bool keepZero = false)
+    private void CancelFix()
     {
-        _restTimer?.Dispose();
-        _restTimer = null;
-        if (!keepZero)
+        _fixing = null;
+        if (NextOpen is { } set)
         {
-            _restRemaining = null;
+            FillLog(set);
         }
-        _restStartedSeconds = 0;
     }
 
-    private void AdjustRest(int delta)
+    private async Task FocusGroupAsync(ExerciseGroup group)
     {
-        if (_restRemaining is null)
+        await Ui.CloseDialogAsync("runner-plan");
+        if (group.Sets.FirstOrDefault(IsOpen) is null)
+        {
+            await BeginFixAsync(group.Sets[^1]);
+            return;
+        }
+
+        _fixing = null;
+        _focusKey = group.Key;
+        await PrepareAsync();
+    }
+
+    // --- Rest timer ---
+
+    private async Task RunClockAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(200));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token))
+            {
+                await TickAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Left the page.
+        }
+    }
+
+    private async Task TickAsync()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var (remaining, overrun) = _rest is null ? (0, 0) : (_rest.Remaining(now), _rest.OverrunSeconds(now));
+        if (remaining == _remaining && overrun == _overrun)
         {
             return;
         }
 
-        _restRemaining = Math.Max(0, _restRemaining.Value + delta);
-        _restStartedSeconds = Math.Max(_restStartedSeconds, _restRemaining.Value);
+        _remaining = remaining;
+        _overrun = overrun;
+        if (_cueDue && remaining == 0)
+        {
+            _cueDue = false;
+            _announcement = "Rest over.";
+            await Device.RestEndCueAsync(Settings.Current.RestEndCue);
+        }
+
+        StateHasChanged();
     }
 
-    private void SkipRest() => StopRest();
-
-    private async Task CueRestEndAsync()
+    private async Task SetRestAsync(RestClock? rest)
     {
-        var mode = _settings?.RestEndCue ?? "both";
-        await Device.RestEndCueAsync(mode);
+        var now = DateTimeOffset.UtcNow;
+        _rest = rest;
+        _remaining = rest?.Remaining(now) ?? 0;
+        _overrun = rest?.OverrunSeconds(now) ?? 0;
+        _cueDue = rest?.IsRunning(now) == true;
+        await Ui.StoreAsync(RestKey, rest is null ? null : JsonSerializer.Serialize(rest));
+    }
+
+    private async Task RestoreRestAsync()
+    {
+        try
+        {
+            var stored = await Ui.LoadAsync(RestKey);
+            var rest = string.IsNullOrEmpty(stored) ? null : JsonSerializer.Deserialize<RestClock>(stored);
+            await SetRestAsync(rest?.SessionId == SessionId ? rest : null);
+        }
+        catch (JsonException)
+        {
+            await SetRestAsync(null);
+        }
+    }
+
+    private Task AdjustRestAsync(int seconds) => SetRestAsync(_rest?.Adjust(seconds, DateTimeOffset.UtcNow));
+
+    private Task SkipRestAsync() => SetRestAsync(_rest is null ? null : _rest with { SkippedAt = DateTimeOffset.UtcNow });
+
+    // --- Menu, finishing ---
+
+    private async Task OpenPlanAsync() => await Ui.OpenDialogAsync("runner-plan");
+
+    private async Task OpenMenuAsync() => await Ui.OpenDialogAsync("runner-menu");
+
+    private async Task TogglePercentAsync()
+    {
+        _showPercent = !_showPercent;
+        await Ui.CloseDialogAsync("runner-menu");
+    }
+
+    private async Task AskFinishAsync()
+    {
+        await Ui.CloseDialogAsync("runner-menu");
+        var open = Session!.Sets.Count(IsOpen);
+        if (open == 0)
+        {
+            await CompleteAsync();
+            return;
+        }
+
+        if (await _confirm!.AskAsync(new ConfirmDialog.Request(
+                "Finish now?",
+                $"{open} {(open == 1 ? "set isn't" : "sets aren't")} logged. The sets you logged are kept.",
+                "Finish workout",
+                Danger: false,
+                Cancel: "Keep going")))
+        {
+            await CompleteAsync();
+        }
+    }
+
+    private async Task AskDiscardAsync()
+    {
+        await Ui.CloseDialogAsync("runner-menu");
+        var done = Session!.Sets.Count(item => item.Completed);
+        if (await _confirm!.AskAsync(new ConfirmDialog.Request(
+                "Discard this workout?",
+                done == 0
+                    ? "Nothing is logged yet. It will show as stopped in History."
+                    : $"The {done} logged {(done == 1 ? "set stays" : "sets stay")} in History, marked as stopped. You can't resume it.",
+                "Discard workout",
+                Cancel: "Keep going"))
+            && await SendAsync(() => Api.AbandonSessionAsync(SessionId)))
+        {
+            await LeaveAsync("");
+        }
     }
 
     private async Task CompleteAsync()
     {
-        if (Session is null)
+        if (await SendAsync(() => Api.CompleteSessionAsync(SessionId)))
         {
-            return;
-        }
-
-        _busy = true;
-        try
-        {
-            Session = await Api.CompleteSessionAsync(Session.Id);
-            await Device.PersistSessionIdAsync(null);
-            await TeardownDeviceAsync();
-            Nav.NavigateTo("history");
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
+            await LeaveAsync($"history/{SessionId}");
         }
     }
 
-    private async Task AbandonAsync()
+    private async Task LeaveAsync(string path)
     {
-        if (Session is null)
-        {
-            return;
-        }
-
-        _busy = true;
-        try
-        {
-            Session = await Api.AbandonSessionAsync(Session.Id);
-            await Device.PersistSessionIdAsync(null);
-            await TeardownDeviceAsync();
-            Nav.NavigateTo("workout");
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
-        }
+        await Device.PersistSessionIdAsync(null);
+        await SetRestAsync(null);
+        Nav.NavigateTo(path, replace: true);
     }
 
-    private async Task RequestFullscreenAsync()
+    // --- Device ---
+
+    private async Task FullscreenAsync()
     {
         await Device.EnterFullscreenAsync();
+        await Ui.CloseDialogAsync("runner-menu");
         _wakeLockOk = await Device.RequestWakeLockAsync();
     }
 
-    private async Task ToggleBlankManualAsync()
+    private async Task BlankAsync()
     {
-        _blankMode = !_blankMode;
-        await Device.SetBlankModeAsync(_blankMode);
+        await Ui.CloseDialogAsync("runner-menu");
+        _blankMode = true;
+        await Device.SetBlankModeAsync(true);
     }
 
-    private async Task ExitBlankAsync()
+    private async Task WakeAsync()
     {
         _blankMode = false;
         _flatBlank = false;
         await Device.SetBlankModeAsync(false);
+        await Device.ResetFlatAsync();
     }
 
-    private async Task OnFlatChangedAsync(bool isFlat)
+    private Task OnFlatChangedAsync(bool isFlat) => InvokeAsync(async () =>
     {
-        if (_settings?.FlatBlankModeEnabled != true || Session is null)
+        if (!Settings.Current.FlatBlankModeEnabled || Session is null)
         {
             return;
         }
 
-        await InvokeAsync(async () =>
+        if (isFlat && !_blankMode)
         {
-            if (isFlat && !_blankMode)
-            {
-                _flatBlank = true;
-                _blankMode = true;
-                await Device.SetBlankModeAsync(true);
-            }
-            else if (!isFlat && _flatBlank)
-            {
-                _flatBlank = false;
-                _blankMode = false;
-                await Device.SetBlankModeAsync(false);
-            }
+            _blankMode = _flatBlank = true;
+            await Device.SetBlankModeAsync(true);
+        }
+        else if (!isFlat && _flatBlank)
+        {
+            _blankMode = _flatBlank = false;
+            await Device.SetBlankModeAsync(false);
+        }
 
-            StateHasChanged();
-        });
-    }
+        StateHasChanged();
+    });
 
-    private async Task TeardownDeviceAsync()
+    public async ValueTask DisposeAsync()
     {
-        StopRest();
-        _blankMode = false;
-        _flatBlank = false;
+        await _stop.CancelAsync();
+        _stop.Dispose();
         try
         {
             await Device.StopFlatDetectionAsync();
@@ -645,51 +786,68 @@ else
             await Device.SetWorkoutActiveAsync(false);
             await Device.ExitFullscreenAsync();
         }
-        catch
+        catch (JSException)
         {
-            // ignore
+            // Best effort while leaving.
         }
     }
 
-    private static string FormatSeconds(int seconds)
+    // --- Text ---
+
+    private string Performed(SessionSetDto set)
     {
-        var m = seconds / 60;
-        var s = seconds % 60;
-        return $"{m}:{s:00}";
+        var weight = set.Weight is > 0 ? PrescriptionText.Number(set.Weight) : "Body";
+        var rpe = set.Rpe is null ? null : $" @ {PrescriptionText.Number(set.Rpe)}";
+        return $"{weight} × {set.Reps?.ToString() ?? "?"}{rpe}";
     }
 
-    private static string FormatTarget(SessionSetDto set)
+    private string LastTime(SessionSetDto set)
     {
-        var reps = set.TargetRepsMin is not null || set.TargetRepsMax is not null
-            ? $"{set.TargetRepsMin?.ToString() ?? "?"}–{set.TargetRepsMax?.ToString() ?? "?"}"
-            : set.TargetReps?.ToString() ?? "?";
-        var parts = new List<string> { $"{reps} reps" };
-        if (set.TargetWeight is not null)
+        var last = _lastTime.GetValueOrDefault(set.ExerciseId)?.FirstOrDefault(item => item.SetIndex == set.SetIndex);
+        return last switch
         {
-            parts.Add($"{set.TargetWeight.Value.ToString("0.##", CultureInfo.InvariantCulture)} lbs");
+            null => "–",
+            { Skipped: true } => "Skipped",
+            { Completed: true } => Performed(last),
+            _ => "–"
+        };
+    }
+
+    private string Target(SessionSetDto set, bool brief = false)
+    {
+        var reps = PrescriptionText.Reps(set.TargetReps, set.TargetRepsMin, set.TargetRepsMax);
+        var parts = new List<string>();
+        if (brief)
+        {
+            return $"{(set.TargetWeight is > 0 ? PrescriptionText.Number(set.TargetWeight) : "Body")} × {(reps.Length > 0 ? reps : "?")}";
+        }
+
+        parts.Add(reps.Length > 0 ? $"{reps} reps" : "open reps");
+        if (set.TargetWeight is > 0)
+        {
+            parts.Add($"{PrescriptionText.Number(set.TargetWeight)} {Settings.Unit}");
         }
         if (set.TargetRpe is not null)
         {
-            parts.Add($"RPE {set.TargetRpe.Value.ToString("0.#", CultureInfo.InvariantCulture)}");
+            parts.Add($"RPE {PrescriptionText.Number(set.TargetRpe)}");
         }
         if (set.TargetPercent1Rm is not null)
         {
-            parts.Add($"{set.TargetPercent1Rm.Value.ToString("0.##", CultureInfo.InvariantCulture)}% 1RM");
+            parts.Add($"{PrescriptionText.Number(set.TargetPercent1Rm)}%");
         }
         return string.Join(" · ", parts);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        await TeardownDeviceAsync();
-        _restTimer?.Dispose();
-    }
+    private sealed record ExerciseGroup(Guid Key, string Name, List<SessionSetDto> Sets);
 
     private sealed class LogForm
     {
         public decimal? Weight { get; set; }
+
         public int? Reps { get; set; }
+
         public decimal? Rpe { get; set; }
+
         public decimal? Percent1Rm { get; set; }
     }
 }

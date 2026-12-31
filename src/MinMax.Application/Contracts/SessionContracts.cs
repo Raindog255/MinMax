@@ -11,7 +11,9 @@ public sealed record SessionSummaryDto(
     DateTimeOffset? CompletedAt,
     string Status,
     int SetCount,
-    int CompletedSetCount);
+    int CompletedSetCount,
+    int SkippedSetCount = 0,
+    decimal Volume = 0);
 
 public sealed record SessionDetailDto(
     Guid Id,
@@ -47,7 +49,8 @@ public sealed record SessionSetDto(
     decimal? TargetWeight,
     decimal? TargetRpe,
     decimal? TargetPercent1Rm,
-    DateTimeOffset LoggedAt);
+    DateTimeOffset LoggedAt,
+    string? PrescriptionNotes = null);
 
 public sealed record StartSessionRequest(Guid RegimenDayId, string? Notes);
 

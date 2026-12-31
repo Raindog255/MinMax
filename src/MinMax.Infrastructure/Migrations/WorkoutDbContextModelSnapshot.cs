@@ -520,6 +520,14 @@ namespace MinMax.Infrastructure.Migrations
                     b.Property<Guid?>("RegimenDayId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("RegimenDayName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("RegimenName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 

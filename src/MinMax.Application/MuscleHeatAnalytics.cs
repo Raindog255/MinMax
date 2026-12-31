@@ -64,16 +64,28 @@ public static class MuscleHeatAnalytics
     public static double ApplyDecay(decimal load, double ageHours, double halfLifeHours = HalfLifeHours) =>
         (double)load * Decay(ageHours, halfLifeHours);
 
-    /// <summary>Normalize raw heats to 0–1 using the max heat in the snapshot (empty → all zeros).</summary>
+    /// <summary>
+    /// The hardest single session any muscle had, before fading. Heat measured against this stays comparable
+    /// over time, so the map cools down on rest days instead of always showing something at 100%.
+    /// </summary>
+    public static double PeakSessionLoad(IEnumerable<(string Muscle, Guid SessionId, decimal Load)> loads) =>
+        loads
+            .GroupBy(item => (item.Muscle, item.SessionId))
+            .Select(group => (double)group.Sum(item => item.Load))
+            .DefaultIfEmpty(0d)
+            .Max();
+
+    /// <summary>Scale raw heats to 0–1 against <paramref name="reference"/> (empty → all zeros).</summary>
     public static IReadOnlyDictionary<string, double> NormalizeIntensities(
         IReadOnlyDictionary<string, double> rawHeats,
+        double? reference = null,
         double floor = HeatFloor)
     {
         var floored = rawHeats.ToDictionary(
             pair => pair.Key,
             pair => pair.Value < floor ? 0d : pair.Value);
 
-        var max = floored.Values.DefaultIfEmpty(0d).Max();
+        var max = reference ?? floored.Values.DefaultIfEmpty(0d).Max();
         if (max <= 0)
         {
             return floored.ToDictionary(pair => pair.Key, _ => 0d);

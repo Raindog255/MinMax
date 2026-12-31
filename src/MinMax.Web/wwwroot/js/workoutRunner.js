@@ -1,4 +1,4 @@
-// MinMax Phase 2 phone runner helpers (Android Chrome first).
+// MinMax phone runner helpers (Android Chrome first).
 // Limits documented in README / runner UI:
 // - Screen Wake Lock: Chromium; iOS Safari support is limited/absent depending on version.
 // - Fullscreen: requires a user gesture; iOS Safari has partial support and may ignore.
@@ -82,49 +82,97 @@ window.minmaxRunner = (function () {
     return b < 25 && g < 25;
   }
 
-  async function startFlatDetection(dotNetRef) {
-    flatCallback = dotNetRef;
-    stopFlatDetection();
+  // A phone held in the hand while logging is often close to level, so only treat it as put down
+  // once it has stayed flat, untouched, for a moment.
+  const FLAT_DWELL_MS = 2500;
+  let isFlat = false;
+  let flatReported = false;
+  let flatTimer = 0;
+  let lastTouch = 0;
 
-    if (typeof DeviceOrientationEvent !== "undefined"
-        && typeof DeviceOrientationEvent.requestPermission === "function") {
-      try {
-        const state = await DeviceOrientationEvent.requestPermission();
-        if (state !== "granted") {
-          return { ok: false, reason: "permission-denied" };
-        }
-      } catch (err) {
-        return { ok: false, reason: String(err && err.message ? err.message : err) };
-      }
+  function reportFlat(flat) {
+    if (flat === flatReported) {
+      return;
     }
+    flatReported = flat;
+    if (flatCallback) {
+      flatCallback.invokeMethodAsync("OnFlatChanged", flat);
+    }
+  }
+
+  // Runs on a timer because browsers stop sending motion events while a phone lies perfectly still.
+  function waitForRest() {
+    clearTimeout(flatTimer);
+    flatTimer = setTimeout(() => {
+      if (!isFlat) {
+        return;
+      }
+      if (Date.now() - lastTouch < FLAT_DWELL_MS) {
+        waitForRest();
+      } else {
+        reportFlat(true);
+      }
+    }, FLAT_DWELL_MS);
+  }
+
+  async function startFlatDetection(dotNetRef) {
+    stopFlatDetection();
+    flatCallback = dotNetRef;
 
     orientationHandler = (event) => {
+      if (event.beta === null && event.gamma === null) {
+        return;
+      }
       const flat = isFlatFromAngles(event.beta, event.gamma);
-      if (flatCallback && flatCallback.invokeMethodAsync) {
-        flatCallback.invokeMethodAsync("OnFlatChanged", flat);
+      if (flat && !isFlat) {
+        waitForRest();
+      }
+      isFlat = flat;
+      if (!flat) {
+        reportFlat(false);
       }
     };
 
     window.addEventListener("deviceorientation", orientationHandler, true);
 
-    // Fallback heuristic using screen.orientation when absolute angles unavailable.
-    if (screen.orientation) {
-      const sync = () => {
-        // type "landscape-primary" etc. does not mean flat; only useful as absence of portrait upright.
-        // Keep wake lock path separate; flat blank relies on deviceorientation when available.
-      };
-      screen.orientation.addEventListener("change", sync);
+    // Browsers only show the motion prompt right after a tap. Opening a workout usually follows one;
+    // after a refresh it doesn't, so ask again on the next tap.
+    if (await askForMotion() !== "granted" && orientationHandler) {
+      document.addEventListener("click", askForMotion, { capture: true, once: true });
     }
-
     return { ok: true };
   }
 
+  async function askForMotion() {
+    if (typeof DeviceOrientationEvent === "undefined"
+        || typeof DeviceOrientationEvent.requestPermission !== "function") {
+      return "granted";
+    }
+    try {
+      return await DeviceOrientationEvent.requestPermission();
+    } catch {
+      return "prompt";
+    }
+  }
+
   function stopFlatDetection() {
+    document.removeEventListener("click", askForMotion, { capture: true });
     if (orientationHandler) {
       window.removeEventListener("deviceorientation", orientationHandler, true);
       orientationHandler = null;
     }
+    clearTimeout(flatTimer);
     flatCallback = null;
+    isFlat = false;
+    flatReported = false;
+  }
+
+  // Lets the phone blank again after it was woken by a tap while still lying flat.
+  function resetFlat() {
+    flatReported = false;
+    if (isFlat) {
+      waitForRest();
+    }
   }
 
   function vibrate(pattern) {
@@ -139,40 +187,51 @@ window.minmaxRunner = (function () {
     }
   }
 
+  function audio() {
+    const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextCtor) {
+      return null;
+    }
+    audioCtx = audioCtx || new AudioContextCtor();
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  // Browsers only allow sound after a touch. Unlock it on any touch during a workout, so the
+  // rest-end beep still works after a page refresh.
+  document.addEventListener("pointerdown", () => {
+    lastTouch = Date.now();
+    if (document.documentElement.classList.contains("minmax-workout-active")) {
+      try {
+        audio();
+      } catch {
+        // No audio on this device.
+      }
+    }
+  }, true);
+
   function playBeep() {
     try {
-      const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextCtor) {
+      const ctx = audio();
+      if (!ctx) {
         return { ok: false, reason: "unsupported" };
       }
-      if (!audioCtx) {
-        audioCtx = new AudioContextCtor();
-      }
-      if (audioCtx.state === "suspended") {
-        audioCtx.resume();
-      }
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = 880;
-      gain.gain.value = 0.08;
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      const now = audioCtx.currentTime;
-      osc.start(now);
-      osc.stop(now + 0.18);
-      setTimeout(() => {
-        const osc2 = audioCtx.createOscillator();
-        const gain2 = audioCtx.createGain();
-        osc2.type = "sine";
-        osc2.frequency.value = 1175;
-        gain2.gain.value = 0.08;
-        osc2.connect(gain2);
-        gain2.connect(audioCtx.destination);
-        const t = audioCtx.currentTime;
-        osc2.start(t);
-        osc2.stop(t + 0.22);
-      }, 200);
+      [[880, 0, 0.16], [880, 0.24, 0.16], [1320, 0.48, 0.4]].forEach(([frequency, offset, length]) => {
+        const start = ctx.currentTime + offset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.7, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + length);
+      });
       return { ok: true };
     } catch (err) {
       return { ok: false, reason: String(err && err.message ? err.message : err) };
@@ -227,6 +286,31 @@ window.minmaxRunner = (function () {
     }
   });
 
+  // What this browser, over this connection, can really do. Shown in Settings.
+  async function motionState() {
+    if (!window.isSecureContext || !("DeviceOrientationEvent" in window) || !matchMedia("(pointer: coarse)").matches) {
+      return "none";
+    }
+    if (typeof DeviceOrientationEvent.requestPermission !== "function") {
+      return "granted";
+    }
+    try {
+      return (await navigator.permissions.query({ name: "accelerometer" })).state;
+    } catch {
+      return "prompt";
+    }
+  }
+
+  async function capabilities() {
+    return {
+      secureContext: window.isSecureContext,
+      wakeLock: "wakeLock" in navigator,
+      vibrate: "vibrate" in navigator && matchMedia("(pointer: coarse)").matches,
+      motion: await motionState(),
+      fullscreen: !!document.documentElement.requestFullscreen
+    };
+  }
+
   function setWorkoutActive(active) {
     document.documentElement.classList.toggle("minmax-workout-active", !!active);
   }
@@ -238,6 +322,8 @@ window.minmaxRunner = (function () {
     exitFullscreen,
     startFlatDetection,
     stopFlatDetection,
+    resetFlat,
+    capabilities,
     vibrate,
     playBeep,
     restEndCue,

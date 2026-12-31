@@ -1,0 +1,11 @@
+<div class="skeleton" role="status">
+    <span class="sr-only">Loading</span>
+    @for (var i = 0; i < Rows; i++)
+    {
+        <div></div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Rows { get; set; } = 3;
+}

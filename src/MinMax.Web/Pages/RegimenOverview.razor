@@ -1,116 +1,89 @@
 @page "/regimens/{Id:guid}/overview"
-@using MinMax.Application.Contracts
 @inject ApiClient Api
+@inject UserSettings Settings
 
-<PageTitle>@(Regimen?.Name ?? "Overview") · MinMax</PageTitle>
+<PageTitle>@(_regimen?.Name ?? "Regimen") · MinMax</PageTitle>
 
-@if (!string.IsNullOrWhiteSpace(_error))
+<a class="back-link" href="regimens"><Icon Name="left" /> Regimens</a>
+<ErrorNotice Message="@_error" OnRetry="LoadAsync" />
+
+@if (_regimen is null)
 {
-    <p class="error">@_error</p>
-}
-
-@if (Regimen is null)
-{
-    <p>Loading…</p>
+    <h1 class="sr-only">Regimen</h1>
+    @if (_error is null)
+    {
+        <Skeleton Rows="4" />
+    }
 }
 else
 {
-    <div class="page-head">
+    <div class="page-head with-action">
         <div>
-            <p class="eyebrow"><a href="regimens">Regimens</a> / overview</p>
-            <h1>@Regimen.Name</h1>
-            <p class="lede">@(Regimen.Description ?? "Read-only schedule view of this regimen.")</p>
-        </div>
-        <div class="actions">
-            <a class="btn" href="@($"regimens/{Id}")">Edit designer</a>
-            <a class="btn primary" href="workout">Workout picker</a>
-        </div>
-    </div>
-
-    <p class="muted">Status: @(Regimen.IsActive ? "Active" : "Inactive") · @Regimen.Days.Count day(s) · weights in lbs</p>
-
-    @if (Regimen.Days.Count == 0)
-    {
-        <p>No days defined yet.</p>
-    }
-    else
-    {
-        <div class="overview-grid">
-            @foreach (var day in Regimen.Days)
+            <h1>@_regimen.Name</h1>
+            @if (!string.IsNullOrWhiteSpace(_regimen.Description))
             {
-                <section class="panel">
-                    <div class="page-head">
-                        <h2>@day.Name</h2>
-                        <a class="btn primary" href="@($"workout?dayId={day.Id}")">Start</a>
-                    </div>
-                    @if (!string.IsNullOrWhiteSpace(day.Notes))
-                    {
-                        <p class="muted">@day.Notes</p>
-                    }
-                    @if (day.Exercises.Count == 0)
-                    {
-                        <p class="muted">No exercises.</p>
-                    }
-                    else
-                    {
-                        <ol class="overview-list">
-                            @foreach (var rx in day.Exercises)
-                            {
-                                <li>
-                                    <strong>@rx.ExerciseName</strong>
-                                    <span>@rx.TargetSets × @FormatReps(rx)</span>
-                                    @if (rx.TargetWeight is not null)
-                                    {
-                                        <span>@rx.TargetWeight.Value.ToString("0.##") lbs</span>
-                                    }
-                                    @if (rx.TargetRpe is not null)
-                                    {
-                                        <span>RPE @rx.TargetRpe.Value.ToString("0.#")</span>
-                                    }
-                                    @if (rx.TargetPercent1Rm is not null)
-                                    {
-                                        <span>@rx.TargetPercent1Rm.Value.ToString("0.##")% 1RM</span>
-                                    }
-                                    @if (rx.RestSeconds is not null)
-                                    {
-                                        <span>@rx.RestSeconds s rest</span>
-                                    }
-                                </li>
-                            }
-                        </ol>
-                    }
-                </section>
+                <p>@_regimen.Description</p>
             }
         </div>
+        <a class="btn" href="@($"regimens/{Id}")">Edit</a>
+    </div>
+
+    @if (_regimen.Days.Count == 0)
+    {
+        <div class="empty">
+            <h2>No days yet</h2>
+            <p>Add training days to this regimen to see the plan here.</p>
+            <a class="btn go" href="@($"regimens/{Id}")">Add days</a>
+        </div>
     }
+
+    <div class="plan-grid">
+        @foreach (var day in _regimen.Days)
+        {
+            <section aria-label="@day.Name">
+                <header>
+                    <h2>@day.Name</h2>
+                    @if (day.Exercises.Count > 0)
+                    {
+                        <a class="btn" href="@($"workout?dayId={day.Id}")" aria-label="@($"Start {day.Name}")">Start</a>
+                    }
+                </header>
+                @if (!string.IsNullOrWhiteSpace(day.Notes))
+                {
+                    <p>@day.Notes</p>
+                }
+                @if (day.Exercises.Count == 0)
+                {
+                    <p>No exercises yet.</p>
+                }
+                else
+                {
+                    <DayLines Day="day" Full />
+                }
+            </section>
+        }
+    </div>
 }
 
 @code {
     [Parameter] public Guid Id { get; set; }
 
-    private RegimenDetailDto? Regimen;
+    private RegimenDetailDto? _regimen;
     private string? _error;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         _error = null;
         try
         {
-            Regimen = await Api.GetRegimenAsync(Id);
+            await Settings.EnsureLoadedAsync();
+            _regimen = await Api.GetRegimenAsync(Id);
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
         }
-    }
-
-    private static string FormatReps(RegimenExerciseDto rx)
-    {
-        if (rx.TargetRepsMin is not null || rx.TargetRepsMax is not null)
-        {
-            return $"{rx.TargetRepsMin?.ToString() ?? "?"}–{rx.TargetRepsMax?.ToString() ?? "?"}";
-        }
-
-        return rx.TargetReps?.ToString() ?? "?";
     }
 }

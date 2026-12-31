@@ -1,0 +1,44 @@
+<div class="stepper" role="group" aria-label="@Label">
+    <button type="button" class="step" aria-label="@($"Take {Number(Step)} off {Label.ToLowerInvariant()}")" @onclick="() => NudgeAsync(-Step)">
+        <span aria-hidden="true">−@Number(Step)</span>
+    </button>
+    <label>
+        <span class="stepper-label">@Label</span>
+        <input type="text" inputmode="@(Whole ? "numeric" : "decimal")" autocomplete="off" data-select
+               placeholder="@Placeholder" @bind:get="Number(Value)" @bind:set="SetAsync" />
+    </label>
+    <button type="button" class="step" aria-label="@($"Add {Number(Step)} to {Label.ToLowerInvariant()}")" @onclick="() => NudgeAsync(Step)">
+        <span aria-hidden="true">+@Number(Step)</span>
+    </button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter] public decimal? Value { get; set; }
+
+    [Parameter] public EventCallback<decimal?> ValueChanged { get; set; }
+
+    [Parameter] public decimal Step { get; set; } = 1m;
+
+    [Parameter] public decimal Max { get; set; } = 9999m;
+
+    [Parameter] public bool Whole { get; set; }
+
+    [Parameter] public string? Placeholder { get; set; }
+
+    private static string Number(decimal? value) => PrescriptionText.Number(value);
+
+    private Task NudgeAsync(decimal delta) =>
+        ValueChanged.InvokeAsync(Math.Clamp((Value ?? 0) + delta, 0, Max));
+
+    private Task SetAsync(string? text)
+    {
+        if (!PrescriptionText.TryParseNumber(text, 0, Max, out var parsed))
+        {
+            return Task.CompletedTask;
+        }
+
+        return ValueChanged.InvokeAsync(Whole && parsed is decimal number ? decimal.Truncate(number) : parsed);
+    }
+}

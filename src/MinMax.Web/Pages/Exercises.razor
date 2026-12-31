@@ -1,289 +1,291 @@
 @page "/exercises"
-@using MinMax.Application.Contracts
 @inject ApiClient Api
+@inject UiService Ui
 
 <PageTitle>Exercises · MinMax</PageTitle>
 
-<h1>Exercise library</h1>
-<p class="lede">Manage movements and map them to heatmap muscle regions (primary / secondary + activation).</p>
+<div class="page-head with-action">
+    <h1>Exercises</h1>
+    @if (_items is not null)
+    {
+        <button class="btn" type="button" @onclick="() => EditAsync(null)"><Icon Name="plus" /> New exercise</button>
+    }
+</div>
+<SubNav Label="Regimens and exercises" Links="SubNav.Plan" />
 
-@if (!string.IsNullOrWhiteSpace(_error))
-{
-    <p class="error">@_error</p>
-}
-
-<section class="panel">
-    <h2>@(EditingId is null ? "Add exercise" : "Edit exercise")</h2>
-    <EditForm Model="_form" OnValidSubmit="SaveAsync">
-        <div class="grid two">
-            <label>
-                Name
-                <InputText @bind-Value="_form.Name" required />
-            </label>
-            <label>
-                Coarse muscle label
-                <InputText @bind-Value="_form.MuscleGroup" placeholder="Chest / Back / Legs…" />
-            </label>
-            <label>
-                Default rest (seconds)
-                <InputNumber @bind-Value="_form.DefaultRestSeconds" />
-            </label>
-            <label class="span-2">
-                Notes
-                <InputTextArea @bind-Value="_form.Notes" rows="2" />
-            </label>
-        </div>
-
-        <h3 class="subhead">Heatmap muscles</h3>
-        <p class="muted">Pick one primary and up to four secondaries. Activation defaults to 1.0 / 0.35.</p>
-        @if (_muscleGroups is null)
-        {
-            <p class="muted">Loading muscle groups…</p>
-        }
-        else
-        {
-            <div class="muscle-map">
-                @foreach (var group in _muscleGroups)
-                {
-                    var row = _form.MuscleRows.FirstOrDefault(item => item.MuscleGroupId == group.Id);
-                    var selected = row is not null;
-                    <div class="muscle-map-row">
-                        <label class="muscle-check">
-                            <input type="checkbox" checked="@selected" @onchange="e => ToggleMuscle(group, (bool)(e.Value ?? false))" />
-                            <span>@group.Name <span class="muted">(@group.BodyView)</span></span>
-                        </label>
-                        @if (selected && row is not null)
-                        {
-                            <select @bind="row.Role" @bind:after="() => OnRoleChanged(row)">
-                                <option value="primary">Primary</option>
-                                <option value="secondary">Secondary</option>
-                            </select>
-                            <label class="activation">
-                                Act
-                                <InputNumber @bind-Value="row.Activation" step="0.05" min="0" max="1" />
-                            </label>
-                        }
-                    </div>
-                }
-            </div>
-        }
-
-        <div class="actions">
-            <button class="btn primary" type="submit" disabled="@_busy">Save</button>
-            @if (EditingId is not null)
-            {
-                <button class="btn" type="button" @onclick="CancelEdit">Cancel</button>
-            }
-        </div>
-    </EditForm>
-</section>
+<ErrorNotice Message="@_error" OnRetry="@(_items is null ? EventCallback.Factory.Create(this, ReloadAsync) : default)" />
 
 @if (_items is null)
 {
-    <p>Loading…</p>
+    @if (_error is null)
+    {
+        <Skeleton Rows="6" />
+    }
 }
 else if (_items.Count == 0)
 {
-    <p>No exercises yet.</p>
+    <div class="empty">
+        <h2>No exercises yet</h2>
+        <p>Add them here, or type a new name in the regimen designer and it's added for you.</p>
+        <button class="btn go" type="button" @onclick="() => EditAsync(null)">Add an exercise</button>
+    </div>
 }
 else
 {
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Name</th>
-                <th>Muscle</th>
-                <th>Heatmap map</th>
-                <th>Rest</th>
-                <th></th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var item in _items)
-            {
-                <tr>
-                    <td>
-                        <strong>@item.Name</strong>
-                        @if (!string.IsNullOrWhiteSpace(item.Notes))
-                        {
-                            <div class="muted">@item.Notes</div>
-                        }
-                    </td>
-                    <td>@(item.MuscleGroup ?? "—")</td>
-                    <td>
-                        @if (item.Muscles.Count == 0)
-                        {
-                            <span class="muted">Unmapped</span>
-                        }
-                        else
-                        {
-                            @string.Join(", ", item.Muscles.Select(m =>
-                                $"{m.Name}{(m.Role == "primary" ? "*" : "")} {m.Activation:0.##}"))
-                        }
-                    </td>
-                    <td>@(item.DefaultRestSeconds?.ToString() ?? "—")</td>
-                    <td class="row-actions">
-                        <button class="btn link" type="button" @onclick="() => StartEdit(item)">Edit</button>
-                        <button class="btn link danger" type="button" @onclick="() => DeleteAsync(item.Id)">Delete</button>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <input class="search" type="search" aria-label="Search exercises" placeholder="Search by name or muscle" @bind="_query" @bind:event="oninput" />
+    @if (!Groups.Any())
+    {
+        <p class="none">Nothing matches “@_query”.</p>
+    }
+    @foreach (var group in Groups)
+    {
+        <section class="group">
+            <h2>@group.Key</h2>
+            <ul class="rows">
+                @foreach (var item in group)
+                {
+                    <li>
+                        <button class="row-button" type="button" aria-label="@($"Edit {item.Name}")" @onclick="() => EditAsync(item)">
+                            <strong>@item.Name</strong>
+                            <span>@Muscles(item)</span>
+                            <span class="row-end">@(item.DefaultRestSeconds is null ? null : $"{PrescriptionText.Rest(item.DefaultRestSeconds)} rest")</span>
+                            <Icon Name="right" />
+                        </button>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
 }
 
+<dialog id="exercise-editor" class="sheet side" aria-labelledby="exercise-editor-title">
+    <form @onsubmit="SaveAsync" novalidate>
+        <h2 id="exercise-editor-title">@(_form.Id is null ? "New exercise" : "Edit exercise")</h2>
+        <ErrorNotice Message="@_formError" />
+
+        <label class="field">
+            <span>Name</span>
+            <input id="exercise-name" type="text" maxlength="200" autocomplete="off" @bind="_form.Name" />
+        </label>
+
+        <label class="field">
+            <span>Main muscle</span>
+            <select value="@_form.Primary" @onchange="args => SetPrimary(args.Value?.ToString())">
+                <option value="">Not on the heatmap</option>
+                @foreach (var bucket in _muscles.GroupBy(item => item.CoarseBucket ?? "Other"))
+                {
+                    <optgroup label="@Title(bucket.Key)">
+                        @foreach (var muscle in bucket)
+                        {
+                            <option value="@muscle.Id">@muscle.Name</option>
+                        }
+                    </optgroup>
+                }
+            </select>
+        </label>
+
+        @if (_form.Primary is not null)
+        {
+            <fieldset class="field">
+                <legend>Also works <small>up to four</small></legend>
+                <div class="chips">
+                    @foreach (var muscle in _muscles.Where(item => item.Id != _form.Primary))
+                    {
+                        var on = _form.Activation.ContainsKey(muscle.Id);
+                        <button type="button" aria-pressed="@(on ? "true" : "false")" disabled="@(!on && Secondaries.Count() >= MaxSecondary)"
+                                @onclick="() => ToggleSecondary(muscle.Id)">@muscle.Name</button>
+                    }
+                </div>
+            </fieldset>
+
+            <details class="field">
+                <summary>How much each muscle counts</summary>
+                <p>Sets how strongly a set heats each muscle on the heatmap. 100% is full effect.</p>
+                @foreach (var id in _form.Activation.Keys.OrderBy(id => id != _form.Primary))
+                {
+                    <label class="range">
+                        <span>@MuscleName(id)</span>
+                        <input type="range" min="5" max="100" step="5" value="@Percent(id)" @oninput="args => SetPercent(id, args.Value?.ToString())" />
+                        <output>@Percent(id)%</output>
+                    </label>
+                }
+            </details>
+        }
+
+        <div class="field-pair">
+            <label class="field">
+                <span>Usual rest</span>
+                <input type="text" placeholder="1:30" autocomplete="off" @bind="_form.Rest" />
+            </label>
+            <label class="field">
+                <span>Group <small>optional</small></span>
+                <input type="text" maxlength="100" placeholder="@AutomaticGroup" autocomplete="off" @bind="_form.Group" />
+            </label>
+        </div>
+
+        <label class="field">
+            <span>Notes</span>
+            <textarea rows="3" maxlength="2000" @bind="_form.Notes"></textarea>
+        </label>
+
+        <div class="sheet-actions">
+            <button class="btn go" type="submit" disabled="@_busy">Save exercise</button>
+            <button class="btn" type="button" @onclick="CloseAsync">Cancel</button>
+            @if (_form.Id is not null)
+            {
+                <button class="btn danger" type="button" @onclick="AskDeleteAsync">Delete</button>
+            }
+        </div>
+    </form>
+</dialog>
+
+<ConfirmDialog @ref="_confirm" />
+
 @code {
+    private const int MaxSecondary = 4;
+    private const decimal PrimaryActivation = 1m;
+    private const decimal SecondaryActivation = 0.35m;
+
     private List<ExerciseDto>? _items;
-    private List<MuscleGroupDto>? _muscleGroups;
+    private List<MuscleGroupDto> _muscles = [];
     private ExerciseForm _form = new();
-    private Guid? EditingId;
+    private ConfirmDialog? _confirm;
+    private string _query = string.Empty;
     private bool _busy;
     private string? _error;
+    private string? _formError;
 
-    protected override async Task OnInitializedAsync()
-    {
-        try
-        {
-            _muscleGroups = await Api.GetMuscleGroupsAsync() ?? [];
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-            _muscleGroups = [];
-        }
+    private IEnumerable<IGrouping<string, ExerciseDto>> Groups => _items!
+        .Where(item => _query.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word =>
+            item.Name.Contains(word, StringComparison.OrdinalIgnoreCase)
+            || GroupOf(item).Contains(word, StringComparison.OrdinalIgnoreCase)
+            || item.Muscles.Any(muscle => muscle.Name.Contains(word, StringComparison.OrdinalIgnoreCase))))
+        .OrderBy(item => item.Name)
+        .GroupBy(GroupOf, StringComparer.OrdinalIgnoreCase)
+        .OrderBy(group => group.Key == Ungrouped)
+        .ThenBy(group => group.Key);
 
-        await ReloadAsync();
-    }
+    private const string Ungrouped = "No group";
+
+    private IEnumerable<Guid> Secondaries => _form.Activation.Keys.Where(id => id != _form.Primary);
+
+    private string AutomaticGroup =>
+        _muscles.FirstOrDefault(item => item.Id == _form.Primary)?.CoarseBucket is { } bucket ? Title(bucket) : "Chest";
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
 
     private async Task ReloadAsync()
     {
         _error = null;
         try
         {
-            _items = await Api.GetExercisesAsync() ?? [];
+            var muscles = Api.GetMuscleGroupsAsync();
+            var items = Api.GetExercisesAsync();
+            await Task.WhenAll(muscles, items);
+            _muscles = await muscles ?? [];
+            _items = await items ?? [];
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
-            _items = [];
         }
     }
 
-    private void StartEdit(ExerciseDto item)
+    private async Task EditAsync(ExerciseDto? item)
     {
-        EditingId = item.Id;
-        _form = new ExerciseForm
-        {
-            Name = item.Name,
-            Notes = item.Notes,
-            MuscleGroup = item.MuscleGroup,
-            DefaultRestSeconds = item.DefaultRestSeconds,
-            MuscleRows = item.Muscles
-                .Select(m => new MuscleRow
-                {
-                    MuscleGroupId = m.MuscleGroupId,
-                    Role = m.Role,
-                    Activation = m.Activation
-                })
-                .ToList()
-        };
-    }
-
-    private void CancelEdit()
-    {
-        EditingId = null;
-        _form = new();
-    }
-
-    private void ToggleMuscle(MuscleGroupDto group, bool selected)
-    {
-        var existing = _form.MuscleRows.FirstOrDefault(item => item.MuscleGroupId == group.Id);
-        if (selected)
-        {
-            if (existing is not null)
+        _formError = null;
+        _form = item is null
+            ? new ExerciseForm()
+            : new ExerciseForm
             {
-                return;
-            }
-
-            var hasPrimary = _form.MuscleRows.Any(item => item.Role == "primary");
-            _form.MuscleRows.Add(new MuscleRow
-            {
-                MuscleGroupId = group.Id,
-                Role = hasPrimary ? "secondary" : "primary",
-                Activation = hasPrimary ? 0.35m : 1.0m
-            });
-        }
-        else if (existing is not null)
+                Id = item.Id,
+                Name = item.Name,
+                Notes = item.Notes,
+                Group = item.MuscleGroup,
+                Rest = PrescriptionText.Rest(item.DefaultRestSeconds),
+                Primary = item.Muscles.FirstOrDefault(muscle => muscle.Role == "primary")?.MuscleGroupId,
+                Activation = item.Muscles.ToDictionary(muscle => muscle.MuscleGroupId, muscle => muscle.Activation)
+            };
+        await Ui.OpenDialogAsync("exercise-editor");
+        if (item is null)
         {
-            _form.MuscleRows.Remove(existing);
+            await Ui.FocusAsync("exercise-name", false);
         }
     }
 
-    private void OnRoleChanged(MuscleRow row)
-    {
-        if (row.Role == "primary")
-        {
-            foreach (var other in _form.MuscleRows.Where(item => item != row && item.Role == "primary"))
-            {
-                other.Role = "secondary";
-                if (other.Activation >= 1.0m)
-                {
-                    other.Activation = 0.35m;
-                }
-            }
+    private async Task CloseAsync() => await Ui.CloseDialogAsync("exercise-editor");
 
-            if (row.Activation < 0.5m)
-            {
-                row.Activation = 1.0m;
-            }
-        }
-        else if (row.Activation >= 1.0m)
+    private void SetPrimary(string? value)
+    {
+        if (_form.Primary is Guid previous)
         {
-            row.Activation = 0.35m;
+            _form.Activation.Remove(previous);
+        }
+
+        if (Guid.TryParse(value, out var id))
+        {
+            _form.Primary = id;
+            _form.Activation[id] = PrimaryActivation;
+        }
+        else
+        {
+            _form.Primary = null;
+            _form.Activation.Clear();
+        }
+    }
+
+    private void ToggleSecondary(Guid id)
+    {
+        if (!_form.Activation.Remove(id))
+        {
+            _form.Activation[id] = SecondaryActivation;
+        }
+    }
+
+    private int Percent(Guid id) => (int)Math.Round(_form.Activation[id] * 100);
+
+    private void SetPercent(Guid id, string? value)
+    {
+        if (int.TryParse(value, out var percent))
+        {
+            _form.Activation[id] = percent / 100m;
         }
     }
 
     private async Task SaveAsync()
     {
+        _formError = string.IsNullOrWhiteSpace(_form.Name) ? "Give the exercise a name." : null;
+        if (!PrescriptionText.TryParseRest(_form.Rest, out var rest))
+        {
+            _formError = "Rest takes seconds like 90, or minutes like 1:30.";
+        }
+
+        if (_formError is not null || _busy)
+        {
+            return;
+        }
+
+        var muscles = _form.Activation
+            .Select(pair => new ExerciseMuscleInput(pair.Key, pair.Key == _form.Primary ? "primary" : "secondary", pair.Value))
+            .ToList();
         _busy = true;
-        _error = null;
         try
         {
-            if (_form.MuscleRows.Count > 0 && !_form.MuscleRows.Any(item => item.Role == "primary"))
+            if (_form.Id is Guid id)
             {
-                _error = "Select one primary muscle for the heatmap map.";
-                return;
-            }
-
-            var muscles = _form.MuscleRows
-                .Select(item => new ExerciseMuscleInput(item.MuscleGroupId, item.Role, item.Activation))
-                .ToList();
-
-            if (EditingId is Guid id)
-            {
-                await Api.UpdateExerciseAsync(id, new UpdateExerciseRequest(
-                    _form.Name,
-                    _form.Notes,
-                    _form.DefaultRestSeconds,
-                    _form.MuscleGroup,
-                    muscles));
+                await Api.UpdateExerciseAsync(id, new UpdateExerciseRequest(_form.Name.Trim(), _form.Notes, rest, Group, muscles));
             }
             else
             {
-                await Api.CreateExerciseAsync(new CreateExerciseRequest(
-                    _form.Name,
-                    _form.Notes,
-                    _form.DefaultRestSeconds,
-                    _form.MuscleGroup,
-                    muscles));
+                await Api.CreateExerciseAsync(new CreateExerciseRequest(_form.Name.Trim(), _form.Notes, rest, Group, muscles));
             }
 
-            CancelEdit();
+            await CloseAsync();
             await ReloadAsync();
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
-            _error = ex.Message;
+            _formError = ex.Message;
         }
         finally
         {
@@ -291,38 +293,62 @@ else
         }
     }
 
-    private async Task DeleteAsync(Guid id)
+    // The picker shows and searches the stored label, so save the automatic one rather than a blank.
+    private string? Group => !string.IsNullOrWhiteSpace(_form.Group) ? _form.Group.Trim()
+        : _form.Primary is null ? null
+        : AutomaticGroup;
+
+    private async Task AskDeleteAsync()
     {
-        _error = null;
+        await CloseAsync();
+        var (id, name) = (_form.Id!.Value, _form.Name);
+        if (!await _confirm!.AskAsync(new ConfirmDialog.Request(
+                $"Delete {name}?",
+                "This only works for exercises no regimen or logged workout uses.",
+                "Delete exercise",
+                Cancel: "Keep it")))
+        {
+            return;
+        }
+
         try
         {
             await Api.DeleteExerciseAsync(id);
-            if (EditingId == id)
-            {
-                CancelEdit();
-            }
-
             await ReloadAsync();
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
         }
     }
 
+    private string GroupOf(ExerciseDto item) =>
+        !string.IsNullOrWhiteSpace(item.MuscleGroup) ? item.MuscleGroup
+        : item.Muscles.FirstOrDefault(muscle => muscle.Role == "primary")?.CoarseBucket is { } bucket ? Title(bucket)
+        : Ungrouped;
+
+    private static string Muscles(ExerciseDto item) => item.Muscles.Count == 0
+        ? "Not on the heatmap"
+        : string.Join(", ", item.Muscles.OrderBy(muscle => muscle.Role != "primary").Select(muscle => muscle.Name));
+
+    private string MuscleName(Guid id) => _muscles.FirstOrDefault(item => item.Id == id)?.Name ?? "Muscle";
+
+    private static string Title(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
     private sealed class ExerciseForm
     {
-        public string Name { get; set; } = string.Empty;
-        public string? Notes { get; set; }
-        public string? MuscleGroup { get; set; }
-        public int? DefaultRestSeconds { get; set; }
-        public List<MuscleRow> MuscleRows { get; set; } = [];
-    }
+        public Guid? Id { get; init; }
 
-    private sealed class MuscleRow
-    {
-        public Guid MuscleGroupId { get; set; }
-        public string Role { get; set; } = "primary";
-        public decimal Activation { get; set; } = 1.0m;
+        public string Name { get; set; } = string.Empty;
+
+        public string? Notes { get; set; }
+
+        public string? Group { get; set; }
+
+        public string? Rest { get; set; }
+
+        public Guid? Primary { get; set; }
+
+        public Dictionary<Guid, decimal> Activation { get; init; } = [];
     }
 }

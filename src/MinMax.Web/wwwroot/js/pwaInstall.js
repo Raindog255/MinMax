@@ -22,7 +22,7 @@ window.minmaxPwa = (function () {
 
   function subscribe(dotNetRef) {
     changeHandler = dotNetRef;
-    notify(!!deferredPrompt || isStandalone());
+    notify(!!deferredPrompt && !isStandalone());
     return {
       ok: true,
       canInstall: !!deferredPrompt,

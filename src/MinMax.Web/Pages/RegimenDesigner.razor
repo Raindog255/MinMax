@@ -1,492 +1,628 @@
 @page "/regimens/{Id:guid}"
-@using MinMax.Application.Contracts
+@implements IDisposable
 @inject ApiClient Api
+@inject UserSettings Settings
+@inject UiService Ui
 
-<PageTitle>@(Regimen?.Name ?? "Regimen") · MinMax</PageTitle>
+<PageTitle>@(_name ?? "Regimen") · MinMax</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@_queue.HasUnsaved" />
 
-@if (!string.IsNullOrWhiteSpace(_error))
+@if (!_loaded)
 {
-    <p class="error">@_error</p>
-}
-
-@if (Regimen is null)
-{
-    <p>Loading…</p>
+    <h1 class="sr-only">Regimen designer</h1>
+    <ErrorNotice Message="@_error" OnRetry="ReloadAsync" />
+    @if (_error is null)
+    {
+        <Skeleton Rows="5" />
+    }
 }
 else
 {
-    <div class="page-head">
-        <div>
-            <p class="eyebrow"><a href="regimens">Regimens</a> / design</p>
-            <h1>@Regimen.Name</h1>
-            @if (!string.IsNullOrWhiteSpace(Regimen.Description))
-            {
-                <p class="lede">@Regimen.Description</p>
-            }
+    <header class="designer-head">
+        <a class="back-link" href="regimens"><Icon Name="left" /> Regimens</a>
+        <h1 class="sr-only">Design @_name</h1>
+        <input class="title-input" type="text" aria-label="Regimen name" maxlength="200" @bind:get="_name" @bind:set="SetNameAsync" />
+        <input class="lede-input" type="text" aria-label="Description" placeholder="Add a description" maxlength="2000"
+               @bind:get="_description" @bind:set="SetDescriptionAsync" />
+        <div class="designer-tools">
+            <label class="switch">
+                <input type="checkbox" @bind:get="_isActive" @bind:set="SetActiveAsync" />
+                <span>Show in Train</span>
+            </label>
+            <span class="save-state" role="status">
+                @(_queue.Offline is not null ? "Not saved" : _queue.HasUnsaved ? "Saving…" : "All changes saved")
+            </span>
+            <a class="btn" href="@($"regimens/{Id}/overview")">View plan</a>
         </div>
-        <div class="actions">
-            <a class="btn" href="@($"regimens/{Id}/overview")">Overview</a>
-            <a class="btn primary" href="workout">Start workout</a>
-        </div>
-    </div>
+    </header>
 
-    <section class="panel">
-        <h2>Regimen details</h2>
-        <EditForm Model="_regimenForm" OnValidSubmit="SaveRegimenAsync">
-            <div class="grid two">
-                <label>
-                    Name
-                    <InputText @bind-Value="_regimenForm.Name" required />
-                </label>
-                <label>
-                    Active
-                    <InputCheckbox @bind-Value="_regimenForm.IsActive" />
-                </label>
-                <label class="span-2">
-                    Description
-                    <InputText @bind-Value="_regimenForm.Description" />
-                </label>
-            </div>
-            <div class="actions">
-                <button class="btn primary" type="submit" disabled="@_busy">Save regimen</button>
-            </div>
-        </EditForm>
-    </section>
+    <ErrorNotice Message="@(_queue.Offline is null ? null : $"Your last changes aren't saved yet. {_queue.Offline.Message}")" OnRetry="_queue.RetryAsync" />
+    <ErrorNotice Message="@_error" />
 
-    <section class="panel">
-        <h2>Days</h2>
-        <p class="muted">Free-form ordered days — name them however you train (Push A, Lower, Day 1…).</p>
-        <EditForm Model="_dayForm" OnValidSubmit="AddDayAsync">
-            <div class="grid two">
-                <label>
-                    Day name
-                    <InputText @bind-Value="_dayForm.Name" required />
-                </label>
-                <label>
-                    Notes
-                    <InputText @bind-Value="_dayForm.Notes" />
-                </label>
-            </div>
-            <div class="actions">
-                <button class="btn primary" type="submit" disabled="@_busy">Add day</button>
-            </div>
-        </EditForm>
-    </section>
-
-    @if (Regimen.Days.Count == 0)
+    @foreach (var day in _days)
     {
-        <p>No days yet. Add one above.</p>
-    }
-
-    @foreach (var day in Regimen.Days)
-    {
-        <section class="panel day">
-            <div class="page-head">
-                <h3>@day.Name</h3>
-                <div class="actions">
-                    <button class="btn link" type="button" disabled="@(_busy || day.SortOrder == 0)" @onclick="() => MoveDayAsync(day, -1)">Up</button>
-                    <button class="btn link" type="button" disabled="@(_busy || day.SortOrder == Regimen.Days.Count - 1)" @onclick="() => MoveDayAsync(day, 1)">Down</button>
-                    <button class="btn link danger" type="button" @onclick="() => DeleteDayAsync(day.Id)">Remove day</button>
+        <section class="day" @key="day.Key" aria-label="@day.Name">
+            <header class="day-head">
+                <input class="day-name" type="text" id="@($"day-{day.Key}")" aria-label="Day name" maxlength="200"
+                       @bind:get="day.Name" @bind:set="value => RenameDayAsync(day, value)" />
+                <span class="day-meta">@Meta(day)</span>
+                <div class="row-tools">
+                    <button class="icon-btn" type="button" title="Move day up" aria-label="@($"Move {day.Name} up")" disabled="@(day == _days[0])" @onclick="() => MoveDayAsync(day, -1)"><Icon Name="up" /></button>
+                    <button class="icon-btn" type="button" title="Move day down" aria-label="@($"Move {day.Name} down")" disabled="@(day == _days[^1])" @onclick="() => MoveDayAsync(day, 1)"><Icon Name="down" /></button>
+                    <button class="icon-btn" type="button" title="Duplicate day" aria-label="@($"Duplicate {day.Name}")" @onclick="() => DuplicateDayAsync(day)"><Icon Name="copy" /></button>
+                    <button class="icon-btn" type="button" title="Remove day" aria-label="@($"Remove {day.Name}")" @onclick="() => RemoveDayAsync(day)"><Icon Name="trash" /></button>
                 </div>
-            </div>
+                <input class="day-notes" type="text" aria-label="@($"Notes for {day.Name}")" placeholder="Add day notes" maxlength="2000"
+                       @bind:get="day.Notes" @bind:set="value => SetDayNotesAsync(day, value)" />
+            </header>
 
-            @if (!string.IsNullOrWhiteSpace(day.Notes))
-            {
-                <p class="muted">@day.Notes</p>
-            }
-
-            <table class="table compact">
-                <thead>
-                    <tr>
-                        <th>Exercise</th>
-                        <th>Sets</th>
-                        <th>Reps</th>
-                        <th>Weight (lbs)</th>
-                        <th>RPE</th>
-                        <th>%1RM</th>
-                        <th>Rest</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var rx in day.Exercises)
-                    {
-                        @if (_editingId == rx.Id)
-                        {
-                            <tr>
-                                <td colspan="8">
-                                    <EditForm Model="_editForm" OnValidSubmit="() => SaveEditAsync(day.Id, rx.Id)">
-                                        <div class="grid three">
-                                            <label>
-                                                Exercise
-                                                <InputSelect @bind-Value="_editForm.ExerciseId">
-                                                    @foreach (var exercise in _exercises)
-                                                    {
-                                                        <option value="@exercise.Id">@exercise.Name</option>
-                                                    }
-                                                </InputSelect>
-                                            </label>
-                                            <label>
-                                                Sets
-                                                <InputNumber @bind-Value="_editForm.TargetSets" />
-                                            </label>
-                                            <label>
-                                                Reps
-                                                <InputNumber @bind-Value="_editForm.TargetReps" />
-                                            </label>
-                                            <label>
-                                                Weight (lbs)
-                                                <InputNumber @bind-Value="_editForm.TargetWeight" />
-                                            </label>
-                                            <label>
-                                                RPE
-                                                <InputNumber @bind-Value="_editForm.TargetRpe" />
-                                            </label>
-                                            <label>
-                                                %1RM
-                                                <InputNumber @bind-Value="_editForm.TargetPercent1Rm" />
-                                            </label>
-                                            <label>
-                                                Rest (seconds)
-                                                <InputNumber @bind-Value="_editForm.RestSeconds" />
-                                            </label>
-                                            <label class="span-2">
-                                                Notes
-                                                <InputText @bind-Value="_editForm.Notes" />
-                                            </label>
-                                        </div>
-                                        <div class="actions">
-                                            <button class="btn primary" type="submit" disabled="@_busy">Save prescription</button>
-                                            <button class="btn" type="button" @onclick="CancelEdit">Cancel</button>
-                                        </div>
-                                    </EditForm>
-                                </td>
-                            </tr>
-                        }
-                        else
-                        {
-                            <tr>
-                                <td>
-                                    <strong>@rx.ExerciseName</strong>
-                                    @if (!string.IsNullOrWhiteSpace(rx.Notes))
-                                    {
-                                        <div class="muted">@rx.Notes</div>
-                                    }
-                                </td>
-                                <td>@rx.TargetSets</td>
-                                <td>@FormatReps(rx)</td>
-                                <td>@(rx.TargetWeight?.ToString("0.##") ?? "—")</td>
-                                <td>@(rx.TargetRpe?.ToString("0.#") ?? "—")</td>
-                                <td>@(rx.TargetPercent1Rm?.ToString("0.##") ?? "—")</td>
-                                <td>@(rx.RestSeconds?.ToString() ?? "—")</td>
-                                <td class="row-actions">
-                                    <button class="btn link" type="button" disabled="@_busy" @onclick="() => BeginEdit(rx)">Edit</button>
-                                    <button class="btn link" type="button" disabled="@(_busy || rx.SortOrder == 0)" @onclick="() => MoveExerciseAsync(day, rx, -1)">Up</button>
-                                    <button class="btn link" type="button" disabled="@(_busy || rx.SortOrder == day.Exercises.Count - 1)" @onclick="() => MoveExerciseAsync(day, rx, 1)">Down</button>
-                                    <button class="btn link danger" type="button" @onclick="() => DeleteExerciseAsync(day.Id, rx.Id)">Remove</button>
-                                </td>
-                            </tr>
-                        }
-                    }
-                </tbody>
-            </table>
-
-            <h4>Attach exercise</h4>
-            <EditForm Model="GetDayForm(day.Id)" OnValidSubmit="() => AddExerciseAsync(day.Id)">
-                <div class="grid three">
-                    <label>
-                        Exercise
-                        <InputSelect @bind-Value="GetDayForm(day.Id).ExerciseId">
-                            <option value="">Select…</option>
-                            @foreach (var exercise in _exercises)
+            <div class="rx-sheet" data-sheet>
+                @if (day.Rows.Count > 0)
+                {
+                    <div class="rx-row rx-head" aria-hidden="true">
+                        <span></span><span>Exercise</span><span>Sets</span><span>Reps</span><span>@Settings.Unit</span><span>RPE</span><span>% 1RM</span><span>Rest</span><span></span>
+                    </div>
+                }
+                @foreach (var row in day.Rows)
+                {
+                    <div class="rx-row @(row == _dragged ? "dragging" : null) @(row == _dropTarget ? "drop" : null)" @key="row.Key"
+                         role="group" aria-label="@row.ExerciseName"
+                         @onkeydown="args => OnRowKeyAsync(day, row, args)"
+                         @ondragenter="() => _dropTarget = _dragged is not null && day.Rows.Contains(_dragged) ? row : null"
+                         @ondrop="() => DropAsync(day, row)">
+                        <span class="grip" draggable="true" title="Drag to reorder" @ondragstart="() => _dragged = row" @ondragend="EndDrag"><Icon Name="grip" /></span>
+                        <div class="rx-name">
+                            @if (row == _swapping)
                             {
-                                <option value="@exercise.Id">@exercise.Name</option>
+                                <ExercisePicker Id="@($"swap-{row.Key}")" Exercises="_exercises" Label="@($"Replace {row.ExerciseName}")" Placeholder="@row.ExerciseName"
+                                                OnPick="exercise => SwapAsync(day, row, exercise)" OnCreate="name => SwapToNewAsync(day, row, name)" />
+                                <button class="icon-btn" type="button" aria-label="Keep the current exercise" @onclick="() => _swapping = null"><Icon Name="close" /></button>
                             }
-                        </InputSelect>
-                    </label>
-                    <label>
-                        Sets
-                        <InputNumber @bind-Value="GetDayForm(day.Id).TargetSets" />
-                    </label>
-                    <label>
-                        Reps
-                        <InputNumber @bind-Value="GetDayForm(day.Id).TargetReps" />
-                    </label>
-                    <label>
-                        Weight (lbs)
-                        <InputNumber @bind-Value="GetDayForm(day.Id).TargetWeight" />
-                    </label>
-                    <label>
-                        RPE
-                        <InputNumber @bind-Value="GetDayForm(day.Id).TargetRpe" />
-                    </label>
-                    <label>
-                        %1RM
-                        <InputNumber @bind-Value="GetDayForm(day.Id).TargetPercent1Rm" />
-                    </label>
-                    <label>
-                        Rest (seconds)
-                        <InputNumber @bind-Value="GetDayForm(day.Id).RestSeconds" />
-                    </label>
-                    <label class="span-2">
-                        Notes
-                        <InputText @bind-Value="GetDayForm(day.Id).Notes" />
-                    </label>
-                </div>
-                <div class="actions">
-                    <button class="btn primary" type="submit" disabled="@_busy">Add prescription</button>
-                </div>
-            </EditForm>
+                            else
+                            {
+                                <button type="button" title="Replace exercise" aria-label="@($"{row.ExerciseName}. Replace exercise")" @onclick="() => BeginSwap(row)">@row.ExerciseName</button>
+                            }
+                        </div>
+                        <label><span>Sets</span><input id="@CellId(row, "sets")" type="text" inputmode="numeric" autocomplete="off" data-select data-col="sets"
+                               @bind:get="Text(row.Sets)" @bind:set="value => SetSetsAsync(day, row, value)" /></label>
+                        <label><span>Reps</span><input id="@CellId(row, "reps")" type="text" autocomplete="off" data-select data-col="reps" placeholder="open"
+                               @bind:get="PrescriptionText.Reps(row.Reps, row.RepsMin, row.RepsMax)" @bind:set="value => SetRepsAsync(day, row, value)" /></label>
+                        <label><span>@Settings.Unit</span><input id="@CellId(row, "weight")" type="text" inputmode="decimal" autocomplete="off" data-select data-col="weight" placeholder="–"
+                               @bind:get="Text(row.Weight)" @bind:set="value => SetWeightAsync(day, row, value)" /></label>
+                        <label><span>RPE</span><input id="@CellId(row, "rpe")" type="text" inputmode="decimal" autocomplete="off" data-select data-col="rpe" placeholder="–"
+                               @bind:get="Text(row.Rpe)" @bind:set="value => SetRpeAsync(day, row, value)" /></label>
+                        <label><span>% 1RM</span><input id="@CellId(row, "percent")" type="text" inputmode="decimal" autocomplete="off" data-select data-col="percent" placeholder="–"
+                               @bind:get="Text(row.Percent)" @bind:set="value => SetPercentAsync(day, row, value)" /></label>
+                        <label><span>Rest</span><input id="@CellId(row, "rest")" type="text" autocomplete="off" data-select data-col="rest"
+                               placeholder="@(DefaultRest(row) is int rest ? PrescriptionText.Rest(rest) : "none")"
+                               @bind:get="PrescriptionText.Rest(row.Rest)" @bind:set="value => SetRestAsync(day, row, value)" /></label>
+                        <div class="row-tools">
+                            <button class="icon-btn touch-only" type="button" aria-label="@($"Move {row.ExerciseName} up")" disabled="@(row == day.Rows[0])" @onclick="() => MoveRowAsync(day, row, -1)"><Icon Name="up" /></button>
+                            <button class="icon-btn touch-only" type="button" aria-label="@($"Move {row.ExerciseName} down")" disabled="@(row == day.Rows[^1])" @onclick="() => MoveRowAsync(day, row, 1)"><Icon Name="down" /></button>
+                            <button class="icon-btn" type="button" title="Add a note" aria-label="@($"Note for {row.ExerciseName}")" aria-expanded="@(row.ShowNotes ? "true" : "false")" @onclick="() => ToggleNotes(row)"><Icon Name="note" /></button>
+                            <button class="icon-btn" type="button" title="Remove" aria-label="@($"Remove {row.ExerciseName}")" @onclick="() => RemoveRowAsync(day, row)"><Icon Name="close" /></button>
+                        </div>
+                        @if (row.ShowNotes)
+                        {
+                            <input class="rx-notes" id="@CellId(row, "notes")" type="text" aria-label="@($"Note for {row.ExerciseName}")" maxlength="2000"
+                                   placeholder="Cue to show while lifting, e.g. pause on the chest"
+                                   @bind:get="row.Notes" @bind:set="value => SetNotesAsync(day, row, value)" />
+                        }
+                    </div>
+                }
+                <ExercisePicker Id="@($"add-{day.Key}")" Exercises="_exercises" Label="@($"Add exercise to {day.Name}")"
+                                OnPick="exercise => AddRowAsync(day, exercise)" OnCreate="name => AddNewAsync(day, name)" />
+            </div>
         </section>
     }
+
+    <form class="add-day" @onsubmit="AddDayAsync">
+        <label for="add-day">@(_days.Count == 0 ? "Name your first day" : "Add a day")</label>
+        <input id="add-day" type="text" @bind="_newDay" @bind:event="oninput" maxlength="200" placeholder="Push A, Lower, Day 1" autocomplete="off" />
+        <button class="btn @(_days.Count == 0 ? "go" : null)" type="submit" disabled="@string.IsNullOrWhiteSpace(_newDay)">Add day</button>
+    </form>
+
+    @if (_days.Any(day => day.Rows.Count > 0))
+    {
+        <p class="key-hints">
+            <kbd>Enter</kbd> or <kbd>↓</kbd> moves down a column. <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> moves the exercise.
+            Reps take a range like 8-12, rest takes 90 or 1:30.
+        </p>
+    }
+}
+
+@if (_removed is not null)
+{
+    <div class="toast" role="status">
+        <span>@_removed.Text</span>
+        <button class="btn" type="button" @onclick="UndoRemove">Undo</button>
+    </div>
 }
 
 @code {
     [Parameter] public Guid Id { get; set; }
 
-    private RegimenDetailDto? Regimen;
+    private readonly List<DayModel> _days = [];
     private List<ExerciseDto> _exercises = [];
-    private RegimenEditForm _regimenForm = new();
-    private DayForm _dayForm = new();
-    private readonly Dictionary<Guid, PrescriptionForm> _dayForms = new();
-    private Guid? _editingId;
-    private PrescriptionForm _editForm = new();
-    private bool _busy;
+    private SaveQueue _queue = default!;
+    private string? _name;
+    private string? _description;
+    private bool _isActive;
+    private bool _loaded;
+    private string _newDay = string.Empty;
     private string? _error;
+    private string? _focusNext;
+    private RowModel? _dragged;
+    private RowModel? _dropTarget;
+    private RowModel? _swapping;
+    private Removal? _removed;
+
+    protected override void OnInitialized() => _queue = new SaveQueue(
+        () => InvokeAsync(StateHasChanged),
+        async ex =>
+        {
+            await ReloadAsync();
+            _error = $"That change wasn't saved, so this page was reloaded. {ex.Message}";
+        });
 
     protected override async Task OnParametersSetAsync() => await ReloadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusNext is { } id)
+        {
+            _focusNext = null;
+            await Ui.FocusAsync(id);
+        }
+    }
 
     private async Task ReloadAsync()
     {
         _error = null;
         try
         {
-            Regimen = await Api.GetRegimenAsync(Id);
-            _exercises = await Api.GetExercisesAsync() ?? [];
-            if (Regimen is not null)
+            var settings = Settings.EnsureLoadedAsync();
+            var exercises = Api.GetExercisesAsync();
+            var regimen = Api.GetRegimenAsync(Id);
+            await Task.WhenAll(settings, exercises, regimen);
+
+            _exercises = await exercises ?? [];
+            if (await regimen is not { } loaded)
             {
-                _regimenForm = new RegimenEditForm
-                {
-                    Name = Regimen.Name,
-                    Description = Regimen.Description,
-                    IsActive = Regimen.IsActive
-                };
+                return;
             }
+
+            (_name, _description, _isActive) = (loaded.Name, loaded.Description, loaded.IsActive);
+            _days.Clear();
+            _days.AddRange(loaded.Days.Select(DayModel.From));
+            _loaded = true;
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
         }
     }
 
-    private PrescriptionForm GetDayForm(Guid dayId)
+    // --- Saving ---
+
+    private Task SendAsync(Func<Task> save)
     {
-        if (!_dayForms.TryGetValue(dayId, out var form))
+        CommitRemoval();
+        return _queue.AddAsync(save);
+    }
+
+    private Task SaveRegimenAsync() => SendAsync(() =>
+        Api.UpdateRegimenAsync(Id, new UpdateRegimenRequest(_name!, _description, _isActive)));
+
+    private Task SaveDayAsync(DayModel day) => SendAsync(() =>
+        Api.UpdateDayAsync(Id, day.Id, new UpdateRegimenDayRequest(day.Name, day.Notes)));
+
+    private Task SaveRowAsync(DayModel day, RowModel row)
+    {
+        _error = null;
+        return SendAsync(() => Api.UpdateExerciseAsync(Id, day.Id, row.Id, new UpdateRegimenExerciseRequest(
+            row.ExerciseId, row.Sets, row.Reps, row.RepsMin, row.RepsMax, row.Weight, row.Rpe, row.Percent, row.Rest, row.Notes)));
+    }
+
+    // --- Regimen ---
+
+    private Task SetNameAsync(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
         {
-            form = new PrescriptionForm();
-            _dayForms[dayId] = form;
+            _error = "A regimen needs a name.";
+            return Task.CompletedTask;
         }
 
-        return form;
+        _error = null;
+        _name = value.Trim();
+        return SaveRegimenAsync();
     }
 
-    private async Task SaveRegimenAsync()
+    private Task SetDescriptionAsync(string? value)
     {
-        await MutateAsync(async () =>
+        _description = value;
+        return SaveRegimenAsync();
+    }
+
+    private Task SetActiveAsync(bool value)
+    {
+        _isActive = value;
+        return SaveRegimenAsync();
+    }
+
+    // --- Days ---
+
+    private Task AddDayAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newDay))
         {
-            Regimen = await Api.UpdateRegimenAsync(Id, new UpdateRegimenRequest(
-                _regimenForm.Name,
-                _regimenForm.Description,
-                _regimenForm.IsActive));
+            return Task.CompletedTask;
+        }
+
+        var day = new DayModel { Name = _newDay.Trim() };
+        _newDay = string.Empty;
+        _days.Add(day);
+        _focusNext = $"add-{day.Key}";
+        return SendAsync(async () =>
+        {
+            var saved = await Api.AddDayAsync(Id, new CreateRegimenDayRequest(day.Name, day.Notes));
+            day.Id = saved!.Days[^1].Id;
         });
     }
 
-    private async Task AddDayAsync()
+    private Task RenameDayAsync(DayModel day, string? value)
     {
-        await MutateAsync(async () =>
+        if (string.IsNullOrWhiteSpace(value))
         {
-            Regimen = await Api.AddDayAsync(Id, new CreateRegimenDayRequest(_dayForm.Name, _dayForm.Notes));
-            _dayForm = new();
+            _error = "A day needs a name.";
+            return Task.CompletedTask;
+        }
+
+        _error = null;
+        day.Name = value.Trim();
+        return SaveDayAsync(day);
+    }
+
+    private Task SetDayNotesAsync(DayModel day, string? value)
+    {
+        day.Notes = value;
+        return SaveDayAsync(day);
+    }
+
+    private Task MoveDayAsync(DayModel day, int delta)
+    {
+        CommitRemoval();
+        var index = _days.IndexOf(day);
+        _days.RemoveAt(index);
+        _days.Insert(index + delta, day);
+        return SendAsync(() => Api.ReorderDaysAsync(Id, _days.Select(item => item.Id).Where(id => id != Guid.Empty).ToList()));
+    }
+
+    private Task DuplicateDayAsync(DayModel day) => SendAsync(async () =>
+    {
+        var saved = await Api.DuplicateDayAsync(Id, day.Id);
+        var known = _days.Select(item => item.Id).ToHashSet();
+        var copy = DayModel.From(saved!.Days.First(item => !known.Contains(item.Id)));
+        _days.Insert(_days.IndexOf(day) + 1, copy);
+        _focusNext = $"day-{copy.Key}";
+    });
+
+    private Task RemoveDayAsync(DayModel day)
+    {
+        CommitRemoval();
+        var index = _days.IndexOf(day);
+        _days.Remove(day);
+        return HoldRemovalAsync(new Removal(
+            $"Removed {day.Name}",
+            () => _days.Insert(index, day),
+            () => Api.DeleteDayAsync(Id, day.Id)));
+    }
+
+    // --- Exercises in a day ---
+
+    private Task AddRowAsync(DayModel day, ExerciseDto exercise) => AddRowAsync(day, exercise.Name, () => Task.FromResult(exercise));
+
+    private Task AddNewAsync(DayModel day, string name) => AddRowAsync(day, name, () => CreateExerciseAsync(name));
+
+    private Task AddRowAsync(DayModel day, string name, Func<Task<ExerciseDto>> resolve)
+    {
+        CommitRemoval();
+        var row = new RowModel { ExerciseName = name, Sets = 3, Reps = 8 };
+        day.Rows.Add(row);
+        _focusNext = CellId(row, "sets");
+        return SendAsync(async () =>
+        {
+            var exercise = await resolve();
+            row.ExerciseId = exercise.Id;
+            var saved = await Api.AddExerciseAsync(Id, day.Id, new CreateRegimenExerciseRequest(
+                row.ExerciseId, row.Sets, row.Reps, row.RepsMin, row.RepsMax, row.Weight, row.Rpe, row.Percent, row.Rest, row.Notes));
+            row.Id = saved!.Days.First(item => item.Id == day.Id).Exercises[^1].Id;
         });
     }
 
-    private async Task DeleteDayAsync(Guid dayId)
+    private async Task<ExerciseDto> CreateExerciseAsync(string name)
     {
-        await MutateAsync(async () =>
+        if (_exercises.FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } existing)
         {
-            Regimen = await Api.DeleteDayAsync(Id, dayId);
-            _dayForms.Remove(dayId);
-        });
+            return existing;
+        }
+
+        var created = await Api.CreateExerciseAsync(new CreateExerciseRequest(name, null, null, null));
+        _exercises = [.. _exercises, created!];
+        return created!;
     }
 
-    private async Task MoveDayAsync(RegimenDayDto day, int delta)
+    private void BeginSwap(RowModel row)
     {
-        if (Regimen is null)
+        _swapping = row;
+        _focusNext = $"swap-{row.Key}";
+    }
+
+    private Task SwapAsync(DayModel day, RowModel row, ExerciseDto exercise)
+    {
+        _swapping = null;
+        (row.ExerciseId, row.ExerciseName) = (exercise.Id, exercise.Name);
+        _focusNext = CellId(row, "sets");
+        return SaveRowAsync(day, row);
+    }
+
+    private async Task SwapToNewAsync(DayModel day, RowModel row, string name)
+    {
+        _swapping = null;
+        row.ExerciseName = name;
+        _focusNext = CellId(row, "sets");
+        await SendAsync(async () => row.ExerciseId = (await CreateExerciseAsync(name)).Id);
+        await SaveRowAsync(day, row);
+    }
+
+    private Task RemoveRowAsync(DayModel day, RowModel row)
+    {
+        CommitRemoval();
+        var index = day.Rows.IndexOf(row);
+        day.Rows.Remove(row);
+        return HoldRemovalAsync(new Removal(
+            $"Removed {row.ExerciseName} from {day.Name}",
+            () => day.Rows.Insert(index, row),
+            () => Api.DeleteExerciseAsync(Id, day.Id, row.Id)));
+    }
+
+    private Task MoveRowAsync(DayModel day, RowModel row, int delta) =>
+        PlaceRowAsync(day, row, day.Rows.IndexOf(row) + delta);
+
+    private Task PlaceRowAsync(DayModel day, RowModel row, int index)
+    {
+        if (index < 0 || index >= day.Rows.Count || day.Rows[index] == row)
+        {
+            return Task.CompletedTask;
+        }
+
+        CommitRemoval();
+        day.Rows.Remove(row);
+        day.Rows.Insert(Math.Min(index, day.Rows.Count), row);
+        return SendAsync(() => Api.ReorderExercisesAsync(Id, day.Id, day.Rows.Select(item => item.Id).Where(id => id != Guid.Empty).ToList()));
+    }
+
+    private async Task OnRowKeyAsync(DayModel day, RowModel row, KeyboardEventArgs args)
+    {
+        if (!args.AltKey || args.Key is not ("ArrowUp" or "ArrowDown"))
         {
             return;
         }
 
-        var ids = Regimen.Days.OrderBy(x => x.SortOrder).Select(x => x.Id).ToList();
-        var index = ids.IndexOf(day.Id);
-        var target = index + delta;
-        if (index < 0 || target < 0 || target >= ids.Count)
-        {
-            return;
-        }
-
-        (ids[index], ids[target]) = (ids[target], ids[index]);
-        await MutateAsync(async () => Regimen = await Api.ReorderDaysAsync(Id, ids));
+        _focusNext = CellId(row, "sets");
+        await MoveRowAsync(day, row, args.Key == "ArrowUp" ? -1 : 1);
     }
 
-    private async Task AddExerciseAsync(Guid dayId)
+    private async Task DropAsync(DayModel day, RowModel target)
     {
-        var form = GetDayForm(dayId);
-        if (!Guid.TryParse(form.ExerciseId, out var exerciseId) || exerciseId == Guid.Empty)
+        var row = _dragged;
+        EndDrag();
+        if (row is not null && day.Rows.Contains(row))
         {
-            _error = "Select an exercise.";
-            return;
+            await PlaceRowAsync(day, row, day.Rows.IndexOf(target));
         }
-
-        await MutateAsync(async () =>
-        {
-            Regimen = await Api.AddExerciseAsync(Id, dayId, new CreateRegimenExerciseRequest(
-                exerciseId,
-                form.TargetSets,
-                form.TargetReps,
-                null,
-                null,
-                form.TargetWeight,
-                form.TargetRpe,
-                form.TargetPercent1Rm,
-                form.RestSeconds,
-                form.Notes));
-            _dayForms[dayId] = new PrescriptionForm();
-        });
     }
 
-    private void BeginEdit(RegimenExerciseDto rx)
+    private void EndDrag() => _dragged = _dropTarget = null;
+
+    // --- Cells ---
+
+    private Task SetSetsAsync(DayModel day, RowModel row, string? value)
     {
-        _editingId = rx.Id;
-        _editForm = new PrescriptionForm
+        if (!PrescriptionText.TryParseNumber(value, 1, 20, out var parsed) || parsed is null || parsed != decimal.Truncate(parsed.Value))
         {
-            ExerciseId = rx.ExerciseId.ToString(),
-            TargetSets = rx.TargetSets,
-            TargetReps = rx.TargetReps,
-            TargetWeight = rx.TargetWeight,
-            TargetRpe = rx.TargetRpe,
-            TargetPercent1Rm = rx.TargetPercent1Rm,
-            RestSeconds = rx.RestSeconds,
-            Notes = rx.Notes
+            return RejectAsync("Sets must be a whole number from 1 to 20.");
+        }
+
+        row.Sets = (int)parsed;
+        return SaveRowAsync(day, row);
+    }
+
+    private Task SetRepsAsync(DayModel day, RowModel row, string? value)
+    {
+        if (!PrescriptionText.TryParseReps(value, out var parsed))
+        {
+            return RejectAsync("Reps take a number like 8, a range like 8-12, or 8+.");
+        }
+
+        (row.Reps, row.RepsMin, row.RepsMax) = parsed;
+        return SaveRowAsync(day, row);
+    }
+
+    private Task SetWeightAsync(DayModel day, RowModel row, string? value) =>
+        SetNumberAsync(day, row, value, 0, 9999, "Weight must be a number.", number => row.Weight = number);
+
+    private Task SetRpeAsync(DayModel day, RowModel row, string? value) =>
+        SetNumberAsync(day, row, value, 1, 10, "RPE runs from 1 to 10.", number => row.Rpe = number is null ? null : decimal.Round(number.Value, 1));
+
+    private Task SetPercentAsync(DayModel day, RowModel row, string? value) =>
+        SetNumberAsync(day, row, value?.TrimEnd('%', ' '), 1, 150, "% of 1RM runs from 1 to 150.", number => row.Percent = number);
+
+    private Task SetNumberAsync(DayModel day, RowModel row, string? value, decimal min, decimal max, string problem, Action<decimal?> apply)
+    {
+        if (!PrescriptionText.TryParseNumber(value, min, max, out var parsed))
+        {
+            return RejectAsync(problem);
+        }
+
+        apply(parsed);
+        return SaveRowAsync(day, row);
+    }
+
+    private Task SetRestAsync(DayModel day, RowModel row, string? value)
+    {
+        if (!PrescriptionText.TryParseRest(value, out var parsed))
+        {
+            return RejectAsync("Rest takes seconds like 90, or minutes like 1:30 or 2m.");
+        }
+
+        row.Rest = parsed;
+        return SaveRowAsync(day, row);
+    }
+
+    private Task SetNotesAsync(DayModel day, RowModel row, string? value)
+    {
+        row.Notes = value;
+        return SaveRowAsync(day, row);
+    }
+
+    private Task RejectAsync(string problem)
+    {
+        _error = $"{problem} The old value was kept.";
+        return Task.CompletedTask;
+    }
+
+    private void ToggleNotes(RowModel row)
+    {
+        row.ShowNotes = !row.ShowNotes;
+        if (row.ShowNotes)
+        {
+            _focusNext = CellId(row, "notes");
+        }
+    }
+
+    // --- Undo ---
+    // A removal is only sent once its Undo has expired or another edit follows, so undoing it
+    // loses nothing on the server.
+
+    private async Task HoldRemovalAsync(Removal removal)
+    {
+        _removed = removal;
+        await Task.Delay(TimeSpan.FromSeconds(7));
+        if (_removed == removal)
+        {
+            CommitRemoval();
+            StateHasChanged();
+        }
+    }
+
+    private void CommitRemoval()
+    {
+        if (_removed is { } removal)
+        {
+            _removed = null;
+            _ = _queue.AddAsync(removal.Commit);
+        }
+    }
+
+    private void UndoRemove()
+    {
+        _removed?.Restore();
+        _removed = null;
+    }
+
+    public void Dispose() => CommitRemoval();
+
+    // --- Text ---
+
+    private static string CellId(RowModel row, string column) => $"{column}-{row.Key}";
+
+    private static string Text(decimal? value) => PrescriptionText.Number(value);
+
+    private int? DefaultRest(RowModel row) => _exercises.FirstOrDefault(item => item.Id == row.ExerciseId)?.DefaultRestSeconds;
+
+    private string Meta(DayModel day)
+    {
+        if (day.Rows.Count == 0)
+        {
+            return "Empty";
+        }
+
+        // 45 seconds of work per set is a rough middle for strength and hypertrophy sets.
+        var seconds = day.Rows.Sum(row => row.Sets * (45 + (row.Rest ?? DefaultRest(row) ?? 0)));
+        var sets = day.Rows.Sum(row => row.Sets);
+        return $"{sets} sets, about {Math.Max(5, (int)Math.Round(seconds / 300d) * 5)} min";
+    }
+
+    private sealed record Removal(string Text, Action Restore, Func<Task> Commit);
+
+    private sealed class DayModel
+    {
+        public Guid Key { get; } = Guid.NewGuid();
+
+        public Guid Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public string? Notes { get; set; }
+
+        public List<RowModel> Rows { get; private init; } = [];
+
+        public static DayModel From(RegimenDayDto day) => new()
+        {
+            Id = day.Id,
+            Name = day.Name,
+            Notes = day.Notes,
+            Rows = day.Exercises.Select(RowModel.From).ToList()
         };
     }
 
-    private void CancelEdit()
+    private sealed class RowModel
     {
-        _editingId = null;
-        _editForm = new();
-    }
+        public Guid Key { get; } = Guid.NewGuid();
 
-    private async Task SaveEditAsync(Guid dayId, Guid prescriptionId)
-    {
-        if (!Guid.TryParse(_editForm.ExerciseId, out var exerciseId) || exerciseId == Guid.Empty)
-        {
-            _error = "Select an exercise.";
-            return;
-        }
+        public Guid Id { get; set; }
 
-        await MutateAsync(async () =>
-        {
-            Regimen = await Api.UpdateExerciseAsync(Id, dayId, prescriptionId, new UpdateRegimenExerciseRequest(
-                exerciseId,
-                _editForm.TargetSets,
-                _editForm.TargetReps,
-                null,
-                null,
-                _editForm.TargetWeight,
-                _editForm.TargetRpe,
-                _editForm.TargetPercent1Rm,
-                _editForm.RestSeconds,
-                _editForm.Notes));
-            CancelEdit();
-        });
-    }
+        public Guid ExerciseId { get; set; }
 
-    private async Task DeleteExerciseAsync(Guid dayId, Guid prescriptionId)
-    {
-        await MutateAsync(async () =>
-        {
-            Regimen = await Api.DeleteExerciseAsync(Id, dayId, prescriptionId);
-            if (_editingId == prescriptionId)
-            {
-                CancelEdit();
-            }
-        });
-    }
+        public string ExerciseName { get; set; } = string.Empty;
 
-    private async Task MoveExerciseAsync(RegimenDayDto day, RegimenExerciseDto rx, int delta)
-    {
-        var ids = day.Exercises.OrderBy(x => x.SortOrder).Select(x => x.Id).ToList();
-        var index = ids.IndexOf(rx.Id);
-        var target = index + delta;
-        if (index < 0 || target < 0 || target >= ids.Count)
-        {
-            return;
-        }
+        public int Sets { get; set; }
 
-        (ids[index], ids[target]) = (ids[target], ids[index]);
-        await MutateAsync(async () => Regimen = await Api.ReorderExercisesAsync(Id, day.Id, ids));
-    }
+        public int? Reps { get; set; }
 
-    private async Task MutateAsync(Func<Task> action)
-    {
-        _busy = true;
-        _error = null;
-        try
-        {
-            await action();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
+        public int? RepsMin { get; set; }
 
-    private static string FormatReps(RegimenExerciseDto rx)
-    {
-        if (rx.TargetRepsMin is not null || rx.TargetRepsMax is not null)
-        {
-            return $"{rx.TargetRepsMin?.ToString() ?? "?"}–{rx.TargetRepsMax?.ToString() ?? "?"}";
-        }
+        public int? RepsMax { get; set; }
 
-        return rx.TargetReps?.ToString() ?? "—";
-    }
+        public decimal? Weight { get; set; }
 
-    private sealed class RegimenEditForm
-    {
-        public string Name { get; set; } = string.Empty;
-        public string? Description { get; set; }
-        public bool IsActive { get; set; } = true;
-    }
+        public decimal? Rpe { get; set; }
 
-    private sealed class DayForm
-    {
-        public string Name { get; set; } = string.Empty;
+        public decimal? Percent { get; set; }
+
+        public int? Rest { get; set; }
+
         public string? Notes { get; set; }
-    }
 
-    private sealed class PrescriptionForm
-    {
-        public string ExerciseId { get; set; } = string.Empty;
-        public int TargetSets { get; set; } = 3;
-        public int? TargetReps { get; set; } = 8;
-        public decimal? TargetWeight { get; set; }
-        public decimal? TargetRpe { get; set; }
-        public decimal? TargetPercent1Rm { get; set; }
-        public int? RestSeconds { get; set; } = 90;
-        public string? Notes { get; set; }
+        public bool ShowNotes { get; set; }
+
+        public static RowModel From(RegimenExerciseDto item) => new()
+        {
+            Id = item.Id,
+            ExerciseId = item.ExerciseId,
+            ExerciseName = item.ExerciseName,
+            Sets = item.TargetSets,
+            Reps = item.TargetReps,
+            RepsMin = item.TargetRepsMin,
+            RepsMax = item.TargetRepsMax,
+            Weight = item.TargetWeight,
+            Rpe = item.TargetRpe,
+            Percent = item.TargetPercent1Rm,
+            Rest = item.RestSeconds,
+            Notes = item.Notes,
+            ShowNotes = !string.IsNullOrWhiteSpace(item.Notes)
+        };
     }
 }
