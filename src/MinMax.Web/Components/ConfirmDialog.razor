@@ -1,0 +1,45 @@
+@inject UiService Ui
+
+<dialog id="@_id" class="sheet" aria-labelledby="@($"{_id}-title")">
+    @if (_request is not null)
+    {
+        <h2 id="@($"{_id}-title")">@_request.Title</h2>
+        <p>@_request.Body</p>
+        <div class="sheet-actions">
+            <button class="btn @(_request.Danger ? "danger-fill" : "go")" type="button" @onclick="ConfirmAsync">@_request.Confirm</button>
+            <button class="btn" type="button" autofocus @onclick="CloseAsync">@_request.Cancel</button>
+        </div>
+    }
+</dialog>
+
+@code {
+    private readonly string _id = $"confirm-{Guid.NewGuid():N}";
+    private Request? _request;
+
+    public async Task AskAsync(Request request)
+    {
+        _request = request;
+        StateHasChanged();
+        await Ui.OpenDialogAsync(_id);
+    }
+
+    private async Task ConfirmAsync()
+    {
+        var action = _request?.Action;
+        await CloseAsync();
+        if (action is not null)
+        {
+            await action();
+        }
+    }
+
+    private async Task CloseAsync() => await Ui.CloseDialogAsync(_id);
+
+    public sealed record Request(
+        string Title,
+        string Body,
+        string Confirm,
+        Func<Task> Action,
+        bool Danger = true,
+        string Cancel = "Cancel");
+}

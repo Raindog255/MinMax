@@ -1,115 +1,106 @@
 @page "/regimens"
-@using MinMax.Application.Contracts
 @inject ApiClient Api
 @inject NavigationManager Nav
 
 <PageTitle>Regimens · MinMax</PageTitle>
 
-<h1>Regimens</h1>
-<p class="lede">Create a plan, then open the designer to add named days and prescriptions.</p>
+<div class="page-head">
+    <h1>Regimens</h1>
+</div>
+<SubNav Label="Regimens and exercises" Links="SubNav.Plan" />
 
-@if (!string.IsNullOrWhiteSpace(_error))
-{
-    <p class="error">@_error</p>
-}
-
-<section class="panel">
-    <h2>New regimen</h2>
-    <EditForm Model="_form" OnValidSubmit="CreateAsync">
-        <div class="grid two">
-            <label>
-                Name
-                <InputText @bind-Value="_form.Name" required />
-            </label>
-            <label>
-                Description
-                <InputText @bind-Value="_form.Description" />
-            </label>
-        </div>
-        <div class="actions">
-            <button class="btn primary" type="submit" disabled="@_busy">Create</button>
-        </div>
-    </EditForm>
-</section>
+<ErrorNotice Message="@_error" OnRetry="@(_items is null ? EventCallback.Factory.Create(this, ReloadAsync) : default)" />
 
 @if (_items is null)
 {
-    <p>Loading…</p>
-}
-else if (_items.Count == 0)
-{
-    <p>No regimens yet.</p>
+    @if (_error is null)
+    {
+        <Skeleton Rows="3" />
+    }
 }
 else
 {
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Name</th>
-                <th>Days</th>
-                <th>Status</th>
-                <th></th>
-            </tr>
-        </thead>
-        <tbody>
+    @if (_items.Count == 0)
+    {
+        <div class="empty">
+            <h2>Start with a name</h2>
+            <p>A regimen is any set of training days you want to rotate through: push, pull and legs, or upper and lower. You add the days and exercises next.</p>
+        </div>
+    }
+    else
+    {
+        <ul class="rows regimen-list">
             @foreach (var item in _items)
             {
-                <tr>
-                    <td>
-                        <strong>@item.Name</strong>
+                <li class="@(item.IsActive ? null : "inactive")">
+                    <div>
+                        <a class="row-title" href="@($"regimens/{item.Id}")">@item.Name</a>
+                        <span>@Days(item)</span>
                         @if (!string.IsNullOrWhiteSpace(item.Description))
                         {
-                            <div class="muted">@item.Description</div>
+                            <span>@item.Description</span>
                         }
-                    </td>
-                    <td>@item.DayCount</td>
-                    <td>@(item.IsActive ? "Active" : "Inactive")</td>
-                    <td class="row-actions">
-                        <a class="btn link" href="@($"regimens/{item.Id}")">Design</a>
-                        <a class="btn link" href="@($"regimens/{item.Id}/overview")">Overview</a>
-                        <button class="btn link danger" type="button" @onclick="() => DeleteAsync(item.Id)">Delete</button>
-                    </td>
-                </tr>
+                    </div>
+                    <div class="row-tools">
+                        <a class="btn" href="@($"regimens/{item.Id}")" aria-label="@($"Edit {item.Name}")">Edit</a>
+                        <a class="btn" href="@($"regimens/{item.Id}/overview")" aria-label="@($"View {item.Name}")">View</a>
+                        <button class="icon-btn" type="button" title="Delete" aria-label="@($"Delete {item.Name}")" @onclick="() => AskDeleteAsync(item)"><Icon Name="trash" /></button>
+                    </div>
+                </li>
             }
-        </tbody>
-    </table>
+        </ul>
+    }
+
+    <form class="add-day" @onsubmit="CreateAsync">
+        <label for="new-regimen">New regimen</label>
+        <input id="new-regimen" type="text" @bind="_name" @bind:event="oninput" maxlength="200" placeholder="Push pull legs" autocomplete="off" />
+        <button class="btn @(_items.Count == 0 ? "go" : null)" type="submit" disabled="@(_busy || string.IsNullOrWhiteSpace(_name))">Create</button>
+    </form>
 }
+
+<ConfirmDialog @ref="_confirm" />
 
 @code {
     private List<RegimenSummaryDto>? _items;
-    private RegimenForm _form = new();
+    private Dictionary<Guid, RegimenDetailDto> _details = [];
+    private ConfirmDialog? _confirm;
+    private string _name = string.Empty;
     private bool _busy;
     private string? _error;
 
-    protected override async Task OnInitializedAsync() => await ReloadAsync();
+    protected override Task OnInitializedAsync() => ReloadAsync();
 
     private async Task ReloadAsync()
     {
         _error = null;
         try
         {
-            _items = await Api.GetRegimensAsync() ?? [];
+            var items = await Api.GetRegimensAsync() ?? [];
+            var details = await Task.WhenAll(items.Select(item => Api.GetRegimenAsync(item.Id)));
+            _details = details.OfType<RegimenDetailDto>().ToDictionary(item => item.Id);
+            _items = items.OrderByDescending(item => item.IsActive).ThenBy(item => item.Name).ToList();
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
-            _items = [];
         }
     }
 
     private async Task CreateAsync()
     {
+        if (_busy || string.IsNullOrWhiteSpace(_name))
+        {
+            return;
+        }
+
         _busy = true;
         _error = null;
         try
         {
-            var created = await Api.CreateRegimenAsync(new CreateRegimenRequest(_form.Name, _form.Description));
-            if (created is not null)
-            {
-                Nav.NavigateTo($"regimens/{created.Id}");
-            }
+            var created = await Api.CreateRegimenAsync(new CreateRegimenRequest(_name.Trim(), null));
+            Nav.NavigateTo($"regimens/{created!.Id}");
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
         }
@@ -119,23 +110,30 @@ else
         }
     }
 
-    private async Task DeleteAsync(Guid id)
-    {
-        _error = null;
-        try
+    private Task AskDeleteAsync(RegimenSummaryDto item) => _confirm!.AskAsync(new ConfirmDialog.Request(
+        $"Delete {item.Name}?",
+        item.IsActive
+            ? "Its days and prescriptions go with it. Workouts you logged stay in History. To only hide it from Train, open it and turn off Show in Train."
+            : "Its days and prescriptions go with it. Workouts you logged stay in History.",
+        "Delete regimen",
+        async () =>
         {
-            await Api.DeleteRegimenAsync(id);
-            await ReloadAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-    }
+            try
+            {
+                await Api.DeleteRegimenAsync(item.Id);
+                await ReloadAsync();
+            }
+            catch (ApiException ex)
+            {
+                _error = ex.Message;
+            }
+        },
+        Cancel: "Keep it"));
 
-    private sealed class RegimenForm
+    private string Days(RegimenSummaryDto item)
     {
-        public string Name { get; set; } = string.Empty;
-        public string? Description { get; set; }
+        var names = _details.TryGetValue(item.Id, out var detail) ? detail.Days.Select(day => day.Name).ToList() : [];
+        var text = names.Count == 0 ? "No days yet" : string.Join(", ", names);
+        return item.IsActive ? text : $"{text}. Hidden from Train";
     }
 }

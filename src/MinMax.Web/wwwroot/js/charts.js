@@ -1,12 +1,23 @@
-// Chart.js helpers for MinMax Progress page (Blazor WASM JS interop).
+// Chart.js helpers for the Progress page. Colours come from the CSS tokens so charts follow the theme.
 window.minmaxCharts = (function () {
   const charts = {};
+  const last = {};
+
+  // Tokens use light-dark(), which only resolves to a real colour when applied to an element.
+  function token(name) {
+    const probe = document.createElement("i");
+    probe.style.color = `var(${name})`;
+    document.body.appendChild(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }
 
   function destroy(canvasId) {
-    const existing = charts[canvasId];
-    if (existing) {
-      existing.destroy();
+    if (charts[canvasId]) {
+      charts[canvasId].destroy();
       delete charts[canvasId];
+      delete last[canvasId];
     }
   }
 
@@ -14,83 +25,87 @@ window.minmaxCharts = (function () {
     Object.keys(charts).forEach(destroy);
   }
 
-  function baseOptions(yTitle, y2Title) {
-    const scales = {
-      x: {
-        ticks: { color: '#5b6b7c', maxRotation: 45, minRotation: 0 },
-        grid: { color: 'rgba(215, 224, 234, 0.6)' }
-      },
-      y: {
-        beginAtZero: true,
-        position: 'left',
-        title: {
-          display: !!yTitle,
-          text: yTitle || '',
-          color: '#5b6b7c'
-        },
-        ticks: { color: '#5b6b7c' },
-        grid: { color: 'rgba(215, 224, 234, 0.6)' }
-      }
-    };
-
-    if (y2Title) {
-      scales.y1 = {
-        beginAtZero: true,
-        position: 'right',
-        title: {
-          display: true,
-          text: y2Title,
-          color: '#5b6b7c'
-        },
-        ticks: { color: '#5b6b7c' },
-        grid: { drawOnChartArea: false }
-      };
-    }
-
-    return {
-      responsive: true,
-      maintainAspectRatio: false,
-      interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: {
-          labels: {
-            color: '#5b6b7c',
-            font: { family: 'Helvetica Neue, Helvetica, Arial, sans-serif' }
-          }
-        },
-        tooltip: {
-          backgroundColor: '#15202b',
-          titleFont: { family: 'Georgia, Times New Roman, serif' },
-          bodyFont: { family: 'Helvetica Neue, Helvetica, Arial, sans-serif' }
-        }
-      },
-      scales
-    };
-  }
-
-  function renderLine(canvasId, labels, datasets, yTitle, y2Title) {
-    if (typeof Chart === 'undefined') {
-      console.error('Chart.js is not loaded.');
-      return { ok: false, reason: 'chartjs-missing' };
-    }
-
+  function render(canvasId, spec) {
     const canvas = document.getElementById(canvasId);
-    if (!canvas) {
-      return { ok: false, reason: 'canvas-missing' };
+    if (typeof Chart === "undefined" || !canvas) {
+      return false;
     }
 
     destroy(canvasId);
+    last[canvasId] = spec;
+
+    const ink = token("--ink-2");
+    const line = token("--line");
+    const font = { family: "Archivo, system-ui, sans-serif", size: 12 };
+    const stacked = !!spec.stacked;
+
     charts[canvasId] = new Chart(canvas, {
-      type: 'line',
-      data: { labels: labels || [], datasets: datasets || [] },
-      options: baseOptions(yTitle, y2Title || null)
+      type: spec.type,
+      data: {
+        labels: spec.labels,
+        datasets: spec.series.map((series) => {
+          const color = token(series.color);
+          return {
+            label: series.label,
+            data: series.data,
+            borderColor: color,
+            backgroundColor: color,
+            borderWidth: spec.type === "line" ? (series.quiet ? 1.5 : 2.5) : 0,
+            borderDash: series.quiet ? [4, 4] : [],
+            borderRadius: 3,
+            maxBarThickness: 44,
+            pointRadius: series.quiet ? 0 : 3.5,
+            pointHoverRadius: 5,
+            tension: 0,
+            spanGaps: true
+          };
+        })
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            display: spec.series.length > 1,
+            position: "top",
+            align: "start",
+            labels: { color: ink, font, boxWidth: 12, boxHeight: 12, padding: 14 }
+          },
+          tooltip: {
+            titleFont: font,
+            bodyFont: font,
+            filter: (item) => item.raw !== null && item.raw !== 0,
+            callbacks: {
+              label: (item) => `${item.dataset.label}: ${Number(item.raw).toLocaleString()}${spec.unit ? " " + spec.unit : ""}`
+            }
+          }
+        },
+        scales: {
+          x: {
+            stacked,
+            ticks: { color: ink, font, maxRotation: 0, autoSkipPadding: 14 },
+            grid: { display: false },
+            border: { color: line }
+          },
+          y: {
+            stacked,
+            beginAtZero: spec.type === "bar",
+            grace: spec.type === "line" ? "10%" : 0,
+            ticks: { color: ink, font, maxTicksLimit: 6, precision: 0 },
+            grid: { color: line },
+            border: { display: false }
+          }
+        }
+      }
     });
-    return { ok: true };
+    return true;
   }
 
-  return {
-    renderLine,
-    destroy,
-    destroyAll
-  };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    Object.entries({ ...last }).forEach(([id, spec]) => render(id, spec));
+  });
+
+  return { render, destroy, destroyAll };
 })();

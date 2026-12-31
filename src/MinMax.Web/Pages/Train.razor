@@ -1,0 +1,253 @@
+@page "/"
+@page "/workout"
+@inject ApiClient Api
+@inject UserSettings Settings
+@inject PwaInstallService Pwa
+@inject NavigationManager Nav
+
+<PageTitle>Train · MinMax</PageTitle>
+
+<div class="page-head">
+    <h1>Train</h1>
+    <p>@DateTime.Now.ToString("dddd, MMMM d")</p>
+</div>
+
+<ErrorNotice Message="@_error" OnRetry="@(_loaded ? default : EventCallback.Factory.Create(this, LoadAsync))" />
+
+@if (!_loaded)
+{
+    @if (_error is null)
+    {
+        <Skeleton Rows="4" />
+    }
+}
+else
+{
+    <div class="train-layout">
+        <div>
+            @if (_open is not null)
+            {
+                var done = _open.Sets.Count(item => item.Completed || item.Skipped);
+                <section class="lead-card" aria-labelledby="lead-title">
+                    <p class="lead-kicker">In progress since @_open.StartedAt.ToLocalTime().ToString("h:mm tt")</p>
+                    <h2 id="lead-title">@(_open.RegimenDayName ?? "Workout")</h2>
+                    <p>@done of @_open.Sets.Count sets done</p>
+                    <div class="lead-actions">
+                        <a class="btn go big" href="@($"workout/{_open.Id}")">Resume workout</a>
+                        <button class="btn" type="button" @onclick="AskDiscardAsync">Discard</button>
+                    </div>
+                </section>
+            }
+            else if (_next is not null)
+            {
+                <section class="lead-card" aria-labelledby="lead-title">
+                    <p class="lead-kicker">Next up</p>
+                    <h2 id="lead-title">@_next.Name</h2>
+                    <DayLines Day="_next" />
+                    <div class="lead-actions">
+                        <button class="btn go big" type="button" disabled="@_busy" @onclick="() => StartAsync(_next.Id)">Start @_next.Name</button>
+                    </div>
+                </section>
+            }
+            else
+            {
+                <section class="empty">
+                    <h2>No workouts to run yet</h2>
+                    <p>Build a regimen with at least one day and one exercise, and it shows up here ready to start.</p>
+                    <a class="btn go" href="regimens">Build a regimen</a>
+                </section>
+            }
+
+            @foreach (var regimen in _regimens.Where(item => item.Days.Count > 0))
+            {
+                <section class="day-picker" aria-label="@regimen.Name">
+                    <h2><a href="@($"regimens/{regimen.Id}/overview")">@regimen.Name</a></h2>
+                    <ul class="rows">
+                        @foreach (var day in regimen.Days)
+                        {
+                            <li>
+                                <div>
+                                    <strong>@day.Name</strong>
+                                    <span>@Summary(day)</span>
+                                </div>
+                                @if (day.Exercises.Count == 0)
+                                {
+                                    <a class="btn" href="@($"regimens/{regimen.Id}")">Add exercises</a>
+                                }
+                                else if (_open is null)
+                                {
+                                    <button class="btn" type="button" disabled="@_busy" aria-label="@($"Start {day.Name}")" @onclick="() => StartAsync(day.Id)">Start</button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                </section>
+            }
+        </div>
+
+        <aside class="recent" aria-labelledby="recent-title">
+            <h2 id="recent-title">Last 7 days</h2>
+            <ol class="week-strip">
+                @foreach (var day in Week)
+                {
+                    <li class="@(day.Names.Count > 0 ? "trained" : null)">
+                        <span aria-hidden="true">@day.Date.ToString("ddd")[..1]</span>
+                        <i aria-hidden="true"></i>
+                        <span class="sr-only">@day.Date.ToString("dddd"): @(day.Names.Count > 0 ? string.Join(", ", day.Names) : "no workout")</span>
+                    </li>
+                }
+            </ol>
+            <dl class="stat-row">
+                <div><dt>Workouts</dt><dd>@WeekSessions.Count()</dd></div>
+                <div><dt>Volume</dt><dd>@WeekSessions.Sum(item => item.Volume).ToString("N0") <small>@Settings.Unit</small></dd></div>
+            </dl>
+            <a href="history">See history</a>
+            @if (_canInstall)
+            {
+                <button class="btn" type="button" @onclick="InstallAsync">Install MinMax on this device</button>
+            }
+        </aside>
+    </div>
+}
+
+<ConfirmDialog @ref="_confirm" />
+
+@code {
+    [SupplyParameterFromQuery] public Guid? DayId { get; set; }
+
+    private List<RegimenDetailDto> _regimens = [];
+    private List<SessionSummaryDto> _sessions = [];
+    private SessionDetailDto? _open;
+    private RegimenDayDto? _next;
+    private ConfirmDialog? _confirm;
+    private bool _loaded;
+    private bool _busy;
+    private bool _canInstall;
+    private string? _error;
+
+    private IEnumerable<SessionSummaryDto> WeekSessions =>
+        _sessions.Where(item => item.Status == "completed" && item.StartedAt.ToLocalTime().Date > DateTime.Today.AddDays(-7));
+
+    private IEnumerable<(DateTime Date, List<string> Names)> Week =>
+        Enumerable.Range(0, 7).Select(offset => DateTime.Today.AddDays(offset - 6)).Select(date => (
+            date,
+            WeekSessions.Where(item => item.StartedAt.ToLocalTime().Date == date).Select(item => item.RegimenDayName ?? "Workout").ToList()));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+
+        // Links of the form /workout?dayId=… start that day straight away.
+        if (_loaded && DayId is Guid dayId)
+        {
+            await StartAsync(dayId);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Pwa.InitializeAsync(canInstall => InvokeAsync(() =>
+            {
+                _canInstall = canInstall;
+                StateHasChanged();
+            }));
+            if (Pwa.CanInstall)
+            {
+                _canInstall = true;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            await Settings.EnsureLoadedAsync();
+            var open = Api.GetInProgressSessionAsync();
+            var sessions = Api.GetSessionsAsync(60);
+            var regimens = Api.GetRegimensAsync();
+            await Task.WhenAll(open, sessions, regimens);
+
+            _open = await open;
+            _sessions = await sessions ?? [];
+            var details = await Task.WhenAll((await regimens ?? [])
+                .Where(item => item.IsActive)
+                .Select(item => Api.GetRegimenAsync(item.Id)));
+            _regimens = details.OfType<RegimenDetailDto>().ToList();
+            _next = TrainingPlan.NextDay(_regimens, _sessions);
+            _loaded = true;
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task StartAsync(Guid dayId)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var session = await Api.StartSessionAsync(new StartSessionRequest(dayId, null));
+            Nav.NavigateTo($"workout/{session!.Id}", replace: DayId is not null);
+        }
+        catch (ApiException ex)
+        {
+            await LoadAsync();
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task AskDiscardAsync() => _confirm!.AskAsync(new ConfirmDialog.Request(
+        "Discard this workout?",
+        "Any logged sets stay in History, marked as stopped. You can't resume it.",
+        "Discard workout",
+        async () =>
+        {
+            try
+            {
+                await Api.AbandonSessionAsync(_open!.Id);
+                await LoadAsync();
+            }
+            catch (ApiException ex)
+            {
+                _error = ex.Message;
+            }
+        },
+        Cancel: "Keep it"));
+
+    private async Task InstallAsync()
+    {
+        await Pwa.PromptAsync();
+        _canInstall = Pwa.CanInstall;
+    }
+
+    private string Summary(RegimenDayDto day)
+    {
+        if (day.Exercises.Count == 0)
+        {
+            return "No exercises yet";
+        }
+
+        var last = _sessions.FirstOrDefault(item => item.RegimenDayId == day.Id && item.Status == "completed");
+        var when = last is null ? "not done yet" : $"last done {Ago(last.StartedAt)}";
+        return $"{day.Exercises.Sum(item => item.TargetSets)} sets, {when}";
+    }
+
+    private static string Ago(DateTimeOffset when) => (DateTime.Today - when.ToLocalTime().Date).Days switch
+    {
+        <= 0 => "today",
+        1 => "yesterday",
+        < 14 and var days => $"{days} days ago",
+        _ => when.ToLocalTime().ToString("MMM d")
+    };
+}

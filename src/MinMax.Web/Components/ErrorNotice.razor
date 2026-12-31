@@ -1,0 +1,17 @@
+@if (!string.IsNullOrWhiteSpace(Message))
+{
+    <div class="notice error" role="alert">
+        <Icon Name="alert" />
+        <p>@Message</p>
+        @if (OnRetry.HasDelegate)
+        {
+            <button class="btn" type="button" @onclick="OnRetry">Try again</button>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Message { get; set; }
+
+    [Parameter] public EventCallback OnRetry { get; set; }
+}

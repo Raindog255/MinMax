@@ -2,7 +2,7 @@ using Microsoft.JSInterop;
 
 namespace MinMax.Web.Services;
 
-public sealed class ChartService : IAsyncDisposable
+public sealed class ChartService
 {
     private readonly IJSRuntime _js;
 
@@ -11,43 +11,25 @@ public sealed class ChartService : IAsyncDisposable
         _js = js;
     }
 
-    public async Task RenderLineAsync(
-        string canvasId,
-        IReadOnlyList<string> labels,
-        IReadOnlyList<ChartDataset> datasets,
-        string? yTitle = null,
-        string? y2Title = null)
-    {
-        var payload = datasets.Select(item => new
-        {
-            label = item.Label,
-            data = item.Data,
-            borderColor = item.BorderColor,
-            backgroundColor = item.BackgroundColor,
-            tension = item.Tension,
-            fill = item.Fill,
-            yAxisID = item.YAxisId ?? "y",
-            pointRadius = item.PointRadius
-        }).ToArray();
+    public async Task RenderAsync(string canvasId, ChartSpec spec) =>
+        await _js.InvokeVoidAsync("minmaxCharts.render", canvasId, spec);
 
-        await _js.InvokeVoidAsync("minmaxCharts.renderLine", canvasId, labels, payload, yTitle, y2Title);
-    }
-
-    public Task DestroyAsync(string canvasId) =>
-        _js.InvokeVoidAsync("minmaxCharts.destroy", canvasId).AsTask();
-
-    public Task DestroyAllAsync() =>
-        _js.InvokeVoidAsync("minmaxCharts.destroyAll").AsTask();
-
-    public ValueTask DisposeAsync() => new(DestroyAllAsync());
+    public async Task DestroyAllAsync() =>
+        await _js.InvokeVoidAsync("minmaxCharts.destroyAll");
 }
 
-public sealed record ChartDataset(
+/// <param name="Type">"line" or "bar".</param>
+public sealed record ChartSpec(
+    string Type,
+    IReadOnlyList<string> Labels,
+    IReadOnlyList<ChartSeries> Series,
+    string? Unit = null,
+    bool Stacked = false);
+
+/// <param name="Color">CSS custom property that holds the colour, so charts follow light and dark.</param>
+/// <param name="Quiet">Draws a thin dashed line for supporting data.</param>
+public sealed record ChartSeries(
     string Label,
     IReadOnlyList<decimal?> Data,
-    string BorderColor,
-    string? BackgroundColor = null,
-    double Tension = 0.25,
-    bool Fill = false,
-    string? YAxisId = null,
-    double PointRadius = 3);
+    string Color,
+    bool Quiet = false);

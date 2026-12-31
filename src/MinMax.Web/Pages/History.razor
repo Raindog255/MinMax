@@ -1,125 +1,182 @@
 @page "/history"
-@using MinMax.Application.Contracts
+@page "/history/{SessionId:guid}"
 @inject ApiClient Api
+@inject UserSettings Settings
+@inject UiService Ui
 
 <PageTitle>History · MinMax</PageTitle>
 
 <div class="page-head">
-    <div>
-        <p class="eyebrow">Progress</p>
-        <h1>History</h1>
-        <p class="lede">Recent sessions and last logged weights. Charts live on Progress.</p>
-    </div>
-    <div class="actions">
-        <a class="btn" href="progress">Charts</a>
-        <a class="btn primary" href="workout">Workout</a>
-    </div>
+    <h1>History</h1>
 </div>
 
-@if (!string.IsNullOrWhiteSpace(_error))
-{
-    <p class="error">@_error</p>
-}
+<ErrorNotice Message="@_error" OnRetry="@(_sessions is null ? EventCallback.Factory.Create(this, LoadAsync) : default)" />
 
 @if (_sessions is null)
 {
-    <p>Loading…</p>
+    @if (_error is null)
+    {
+        <Skeleton Rows="6" />
+    }
 }
 else if (_sessions.Count == 0)
 {
-    <p class="muted">No sessions yet. Start one from Workout.</p>
+    <div class="empty">
+        <h2>No workouts yet</h2>
+        <p>Every workout you run is kept here, with each set you logged.</p>
+        <a class="btn go" href="">Go to Train</a>
+    </div>
 }
 else
 {
-    <section class="panel">
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>When</th>
-                    <th>Day</th>
-                    <th>Status</th>
-                    <th>Sets</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var session in _sessions)
+    @foreach (var month in _sessions.GroupBy(item => item.StartedAt.ToLocalTime().ToString("MMMM yyyy")))
+    {
+        <section class="group">
+            <h2>@month.Key</h2>
+            <ul class="rows history-list">
+                @foreach (var session in month)
                 {
-                    <tr>
-                        <td>@session.StartedAt.ToLocalTime().ToString("g")</td>
-                        <td>
-                            <strong>@(session.RegimenDayName ?? "Session")</strong>
-                            <div class="muted">@(session.RegimenName ?? "—")</div>
-                        </td>
-                        <td>@session.Status</td>
-                        <td>@session.CompletedSetCount / @session.SetCount</td>
-                        <td>
-                            @if (session.Status == "in_progress")
-                            {
-                                <a class="btn link" href="@($"workout/{session.Id}")">Resume</a>
-                            }
-                            else
-                            {
-                                <button class="btn link" type="button" @onclick="() => ToggleDetailAsync(session.Id)">
-                                    @(_expanded == session.Id ? "Hide" : "Detail")
-                                </button>
-                            }
-                        </td>
-                    </tr>
-                    @if (_expanded == session.Id && _detail is not null && _detail.Id == session.Id)
-                    {
-                        <tr>
-                            <td colspan="5">
-                                <ol class="upcoming">
-                                    @foreach (var set in _detail.Sets)
+                    var open = _expanded == session.Id;
+                    <li class="@(open ? "open" : null)">
+                        <button class="row-button" id="@($"session-{session.Id}")" type="button" aria-expanded="@(open ? "true" : "false")" @onclick="() => ToggleAsync(session.Id)">
+                            <time datetime="@session.StartedAt.ToString("O")">
+                                <b>@session.StartedAt.ToLocalTime().Day</b>
+                                @session.StartedAt.ToLocalTime().ToString("ddd")
+                            </time>
+                            <span class="history-name">
+                                <strong>@(session.RegimenDayName ?? "Workout")</strong>
+                                <span>@Facts(session)</span>
+                            </span>
+                            <span class="row-end">@(session.Volume > 0 ? $"{session.Volume:N0} {Settings.Unit}" : null)</span>
+                            <Icon Name="chevron" />
+                        </button>
+                        @if (open)
+                        {
+                            <div class="history-detail">
+                                @if (session.Status == "in_progress")
+                                {
+                                    <a class="btn go" href="@($"workout/{session.Id}")">Resume workout</a>
+                                }
+                                @if (_detail?.Id == session.Id)
+                                {
+                                    <dl>
+                                        @foreach (var exercise in _detail.Sets.GroupBy(item => item.RegimenExerciseId ?? item.ExerciseId))
+                                        {
+                                            <div>
+                                                <dt>@exercise.First().ExerciseName</dt>
+                                                <dd>
+                                                    @foreach (var set in exercise.Where(item => item.Completed).OrderBy(item => item.SetIndex))
+                                                    {
+                                                        <span>@Performed(set)</span>
+                                                    }
+                                                    @if (Missed(exercise) is { Length: > 0 } missed)
+                                                    {
+                                                        <span class="quiet">@missed</span>
+                                                    }
+                                                </dd>
+                                            </div>
+                                        }
+                                    </dl>
+                                    @if (!string.IsNullOrWhiteSpace(_detail.Notes))
                                     {
-                                        <li>
-                                            <strong>@set.ExerciseName</strong> · set @set.SetIndex ·
-                                            @if (set.Skipped)
-                                            {
-                                                <span>skipped</span>
-                                            }
-                                            else if (set.Completed)
-                                            {
-                                                <span>@(set.Weight?.ToString("0.##") ?? "—") lbs × @(set.Reps?.ToString() ?? "—")
-                                                    @if (set.Rpe is not null) { <text> · RPE @set.Rpe.Value.ToString("0.#")</text> }
-                                                </span>
-                                            }
-                                            else
-                                            {
-                                                <span class="muted">not logged</span>
-                                            }
-                                        </li>
+                                        <p>@_detail.Notes</p>
                                     }
-                                </ol>
-                            </td>
-                        </tr>
-                    }
+                                }
+                                else if (_error is null)
+                                {
+                                    <Skeleton Rows="2" />
+                                }
+                            </div>
+                        }
+                    </li>
                 }
-            </tbody>
-        </table>
-    </section>
+            </ul>
+        </section>
+    }
+    @if (_mayHaveMore)
+    {
+        <button class="btn" type="button" disabled="@_busy" @onclick="LoadOlderAsync">Load older workouts</button>
+    }
 }
 
 @code {
+    private const int PageSize = 30;
+
+    [Parameter] public Guid? SessionId { get; set; }
+
     private List<SessionSummaryDto>? _sessions;
     private SessionDetailDto? _detail;
     private Guid? _expanded;
+    private bool _mayHaveMore;
+    private bool _busy;
+    private bool _scrollToSession;
     private string? _error;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        try
+        if (_scrollToSession)
         {
-            _sessions = await Api.GetSessionsAsync(30) ?? [];
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
+            _scrollToSession = false;
+            await Ui.FocusAsync($"session-{SessionId}");
         }
     }
 
-    private async Task ToggleDetailAsync(Guid id)
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            await Settings.EnsureLoadedAsync();
+            var page = await Api.GetSessionsAsync(PageSize) ?? [];
+            _mayHaveMore = page.Count == PageSize;
+            _sessions = page;
+
+            // A linked workout may be older than the first page.
+            while (SessionId is not null && _mayHaveMore && _sessions.All(item => item.Id != SessionId))
+            {
+                await LoadOlderAsync();
+                if (_error is not null)
+                {
+                    return;
+                }
+            }
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+            return;
+        }
+
+        if (SessionId is Guid id && _sessions.Any(item => item.Id == id))
+        {
+            await ToggleAsync(id);
+            _scrollToSession = true;
+        }
+    }
+
+    private async Task LoadOlderAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var page = await Api.GetSessionsAsync(PageSize, _sessions![^1].StartedAt) ?? [];
+            _mayHaveMore = page.Count == PageSize;
+            _sessions.AddRange(page);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ToggleAsync(Guid id)
     {
         if (_expanded == id)
         {
@@ -127,15 +184,58 @@ else
             return;
         }
 
+        _expanded = id;
         _error = null;
         try
         {
-            _detail = await Api.GetSessionAsync(id);
-            _expanded = id;
+            var detail = await Api.GetSessionAsync(id);
+            if (_expanded == id)
+            {
+                _detail = detail;
+            }
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
         }
+    }
+
+    private static string Facts(SessionSummaryDto session)
+    {
+        var logged = session.CompletedSetCount - session.SkippedSetCount;
+        var parts = new List<string>();
+        if (session.Status != "completed")
+        {
+            parts.Add(session.Status == "in_progress" ? "In progress" : "Stopped early");
+        }
+        parts.Add(logged == session.SetCount ? $"{logged} sets" : $"{logged} of {session.SetCount} sets");
+        if (session.CompletedAt is { } end)
+        {
+            var span = end - session.StartedAt;
+            // A workout left open overnight would show a meaningless duration.
+            if (span.TotalHours < 6)
+            {
+                parts.Add(span.TotalHours >= 1 ? $"{(int)span.TotalHours}h {span.Minutes}m" : $"{Math.Max(1, (int)span.TotalMinutes)} min");
+            }
+        }
+        return string.Join(" · ", parts);
+    }
+
+    private static string Missed(IEnumerable<SessionSetDto> sets)
+    {
+        var skipped = sets.Count(item => item.Skipped);
+        var open = sets.Count(item => !item.Skipped && !item.Completed);
+        return string.Join(", ", new[]
+        {
+            skipped > 0 ? $"{skipped} skipped" : null,
+            open > 0 ? $"{open} not logged" : null
+        }.OfType<string>());
+    }
+
+    private static string Performed(SessionSetDto set)
+    {
+        var weight = set.Weight is > 0 ? $"{PrescriptionText.Number(set.Weight)} × " : string.Empty;
+        var rpe = set.Rpe is null ? string.Empty : $" @ {PrescriptionText.Number(set.Rpe)}";
+        return $"{weight}{set.Reps?.ToString() ?? "?"}{(weight.Length == 0 ? " reps" : null)}{rpe}";
     }
 }

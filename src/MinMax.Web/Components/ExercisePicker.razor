@@ -1,0 +1,130 @@
+@* Type to find an exercise; Enter adds the highlighted one, or creates it if it's new. *@
+
+<div class="picker">
+    <Icon Name="plus" />
+    <input id="@Id" type="text" role="combobox" autocomplete="off" data-add
+           aria-label="@Label" aria-expanded="@(_open ? "true" : "false")" aria-controls="@ListId" aria-autocomplete="list"
+           aria-activedescendant="@(_open && _active >= 0 && _active < Options.Count ? $"{ListId}-{_active}" : null)"
+           placeholder="@Placeholder" @bind="_query" @bind:event="oninput" @bind:after="Reset"
+           @onfocus="Open" @onclick="Open" @onblur="CloseSoonAsync" @onkeydown="OnKeyAsync" />
+    @if (_open)
+    {
+        <ul id="@ListId" role="listbox" aria-label="Exercises">
+            @for (var i = 0; i < Options.Count; i++)
+            {
+                var index = i;
+                var option = Options[i];
+                <li id="@($"{ListId}-{i}")" role="option" aria-selected="@(i == _active ? "true" : "false")"
+                    @onmousedown:preventDefault @onmousedown="() => { }" @onclick="() => PickAsync(option)" @onmouseenter="() => _active = index">
+                    @if (option.Exercise is { } exercise)
+                    {
+                        <span>@exercise.Name</span>
+                        <small>@exercise.MuscleGroup</small>
+                    }
+                    else
+                    {
+                        <span>Create “@_query.Trim()”</span>
+                        <small>New exercise</small>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<ExerciseDto> Exercises { get; set; } = [];
+
+    [Parameter] public string Label { get; set; } = "Add exercise";
+
+    [Parameter] public string Placeholder { get; set; } = "Add exercise";
+
+    [Parameter] public EventCallback<ExerciseDto> OnPick { get; set; }
+
+    [Parameter] public EventCallback<string> OnCreate { get; set; }
+
+    private string _query = string.Empty;
+    private bool _open;
+    // -1 until something is typed or arrowed to, so a stray Enter doesn't add the first exercise.
+    private int _active = -1;
+
+    private string ListId => $"{Id}-list";
+
+    private List<Option> Options
+    {
+        get
+        {
+            var words = _query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var matches = Exercises
+                .Where(item => words.All(word =>
+                    item.Name.Contains(word, StringComparison.OrdinalIgnoreCase)
+                    || item.MuscleGroup?.Contains(word, StringComparison.OrdinalIgnoreCase) == true))
+                .OrderByDescending(item => item.Name.StartsWith(_query.Trim(), StringComparison.OrdinalIgnoreCase))
+                .ThenBy(item => item.Name)
+                .Select(item => new Option(item))
+                .ToList();
+
+            if (words.Length > 0 && !Exercises.Any(item => item.Name.Equals(_query.Trim(), StringComparison.OrdinalIgnoreCase)))
+            {
+                matches.Add(new Option(null));
+            }
+
+            return matches;
+        }
+    }
+
+    private void Open() => _open = true;
+
+    private void Reset()
+    {
+        _open = true;
+        _active = string.IsNullOrWhiteSpace(_query) ? -1 : 0;
+    }
+
+    private async Task CloseSoonAsync()
+    {
+        await Task.Delay(120);
+        _open = false;
+    }
+
+    private async Task OnKeyAsync(KeyboardEventArgs args)
+    {
+        var options = Options;
+        switch (args.Key)
+        {
+            case "ArrowDown":
+                _active = _open && options.Count > 0 ? (_active + 1) % options.Count : 0;
+                _open = true;
+                break;
+            case "ArrowUp":
+                _active = options.Count == 0 ? -1 : _active <= 0 ? options.Count - 1 : _active - 1;
+                break;
+            case "Escape":
+                _open = false;
+                break;
+            case "Enter" when _open && _active >= 0 && _active < options.Count:
+                await PickAsync(options[_active]);
+                break;
+        }
+    }
+
+    private async Task PickAsync(Option option)
+    {
+        var name = _query.Trim();
+        _query = string.Empty;
+        _active = -1;
+        _open = false;
+        if (option.Exercise is not null)
+        {
+            await OnPick.InvokeAsync(option.Exercise);
+        }
+        else
+        {
+            await OnCreate.InvokeAsync(name);
+        }
+    }
+
+    private sealed record Option(ExerciseDto? Exercise);
+}

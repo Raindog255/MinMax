@@ -1,0 +1,17 @@
+@* Switches between the two halves of a section, e.g. Regimens and Exercises. *@
+<nav class="sub-nav" aria-label="@Label">
+    @foreach (var (text, href) in Links)
+    {
+        <NavLink href="@href" Match="NavLinkMatch.All">@text</NavLink>
+    }
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public (string Text, string Href)[] Links { get; set; } = [];
+
+    public static readonly (string, string)[] Plan = [("Regimens", "regimens"), ("Exercises", "exercises")];
+
+    public static readonly (string, string)[] Progress = [("Charts", "progress"), ("Heatmap", "heatmap")];
+}

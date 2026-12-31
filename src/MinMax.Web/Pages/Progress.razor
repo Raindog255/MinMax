@@ -1,235 +1,233 @@
 @page "/progress"
-@using MinMax.Application.Contracts
+@implements IAsyncDisposable
 @inject ApiClient Api
 @inject ChartService Charts
-@implements IAsyncDisposable
+@inject UserSettings Settings
 
 <PageTitle>Progress · MinMax</PageTitle>
 
 <div class="page-head">
-    <div>
-        <p class="eyebrow">Progress</p>
-        <h1>Charts</h1>
-        <p class="lede">Session volume and per-exercise weight/reps from your logged history.</p>
+    <h1>Progress</h1>
+</div>
+<SubNav Label="Progress views" Links="SubNav.Progress" />
+
+<div class="filters">
+    <div class="segmented" role="group" aria-label="Time range">
+        @foreach (var (label, weeks) in Ranges)
+        {
+            <button type="button" aria-pressed="@(!_custom && _weeks == weeks ? "true" : "false")" @onclick="() => SetRangeAsync(weeks)">@label</button>
+        }
+        <button type="button" aria-pressed="@(_custom ? "true" : "false")" @onclick="BeginCustom">Dates</button>
     </div>
-    <div class="actions">
-        <a class="btn" href="history">History</a>
-        <a class="btn" href="heatmap">Heatmap</a>
-        <a class="btn primary" href="workout">Workout</a>
-    </div>
+    @if (_custom)
+    {
+        <label class="inline-field">From <InputDate @bind-Value="_from" @bind-Value:after="ReloadAsync" /></label>
+        <label class="inline-field">To <InputDate @bind-Value="_to" @bind-Value:after="ReloadAsync" /></label>
+    }
 </div>
 
-@if (!string.IsNullOrWhiteSpace(_error))
-{
-    <p class="error">@_error</p>
-}
+<ErrorNotice Message="@_error" OnRetry="ReloadAsync" />
 
-<section class="panel">
-    <h2>Filters</h2>
-    <div class="grid three">
-        <label>
-            Exercise
-            <select @bind="_selectedExerciseId" @bind:after="OnFilterChangedAsync">
-                @if (_progress?.Exercises is { Count: > 0 } exercises)
+@if (_progress is null)
+{
+    @if (_error is null)
+    {
+        <Skeleton Rows="6" />
+    }
+}
+else if (_progress.Exercises.Count == 0)
+{
+    <div class="empty">
+        <h2>Nothing to chart yet</h2>
+        <p>Log a workout and your weights, reps and weekly volume show up here.</p>
+        <a class="btn go" href="">Go to Train</a>
+    </div>
+}
+else
+{
+    <section class="chart-block">
+        <header>
+            <h2 id="lift-title">Lift</h2>
+            <select aria-labelledby="lift-title" value="@_progress.SelectedExerciseId" @onchange="SelectExerciseAsync">
+                @foreach (var exercise in _progress.Exercises)
                 {
-                    @foreach (var exercise in exercises)
-                    {
-                        <option value="@exercise.Id">
-                            @exercise.Name@(string.IsNullOrWhiteSpace(exercise.MuscleGroup) ? "" : $" · {exercise.MuscleGroup}")
-                        </option>
-                    }
-                }
-                else
-                {
-                    <option value="">No logged exercises</option>
+                    <option value="@exercise.Id">@exercise.Name</option>
                 }
             </select>
-        </label>
-        <label>
-            From
-            <InputDate @bind-Value="_fromDate" @bind-Value:after="OnFilterChangedAsync" />
-        </label>
-        <label>
-            To
-            <InputDate @bind-Value="_toDate" @bind-Value:after="OnFilterChangedAsync" />
-        </label>
-    </div>
-    <div class="actions">
-        <button class="btn" type="button" @onclick="ClearDatesAsync" disabled="@(_fromDate is null && _toDate is null)">Clear dates</button>
-        <button class="btn primary" type="button" @onclick="ReloadAsync" disabled="@_busy">Refresh</button>
-    </div>
-</section>
-
-@if (_busy && _progress is null)
-{
-    <p>Loading…</p>
-}
-else if (_progress is not null)
-{
-    <section class="panel">
-        <h2>Session volume</h2>
-        <p class="muted">Sum of completed sets × reps × weight (lbs) per session.</p>
-        @if (_progress.SessionVolume.Count == 0)
+        </header>
+        @if (Trend.Count == 0)
         {
-            <p class="muted">No completed sets in this range.</p>
+            <p class="none">No sets of this exercise in these dates.</p>
         }
         else
         {
-            <div class="chart-wrap">
-                <canvas id="session-volume-chart" aria-label="Session volume over time"></canvas>
-            </div>
+            <dl class="stat-row">
+                <div><dt>@(Weighted ? "Best set weight" : "Most reps in a workout")</dt><dd>@Best <small>@(Weighted ? Settings.Unit : "reps")</small></dd></div>
+                <div><dt>Change</dt><dd>@Change</dd></div>
+                <div><dt>Workouts</dt><dd>@Trend.Count</dd></div>
+            </dl>
+            @if (Weighted)
+            {
+                <h3>Weight per workout, @Settings.Unit</h3>
+                <div class="chart"><canvas id="weight-chart" role="img" aria-label="@TrendSummary"></canvas></div>
+            }
+            <h3>Total reps per workout</h3>
+            <div class="chart short"><canvas id="reps-chart" role="img" aria-label="Total reps per workout"></canvas></div>
         }
     </section>
 
-    <section class="panel">
-        <h2>Exercise trend</h2>
-        <p class="muted">
-            @if (_progress.SelectedExerciseId is Guid)
-            {
-                var selected = _progress.Exercises.FirstOrDefault(item => item.Id == _progress.SelectedExerciseId);
-                <text>Max/avg weight and total reps for @(selected?.Name ?? "exercise") over time.</text>
-            }
-            else
-            {
-                <text>Pick an exercise with logged sets to see weight and reps trends.</text>
-            }
-        </p>
-        @if (_progress.ExerciseTrend.Count == 0)
+    <section class="chart-block">
+        <header>
+            <h2>Weekly volume</h2>
+        </header>
+        @if (_progress.SessionVolume.Count == 0)
         {
-            <p class="muted">No trend points for this exercise in range.</p>
+            <p class="none">No completed sets in these dates.</p>
         }
         else
         {
-            <div class="chart-wrap">
-                <canvas id="exercise-trend-chart" aria-label="Exercise weight and reps over time"></canvas>
-            </div>
+            <p>Weight × reps added up across all sets, in @Settings.Unit. Bodyweight sets don't add volume.</p>
+            <div class="chart"><canvas id="volume-chart" role="img" aria-label="@VolumeSummary"></canvas></div>
         }
     </section>
 }
 
 @code {
-    private ProgressDto? _progress;
-    private string _selectedExerciseId = string.Empty;
-    private DateTime? _fromDate;
-    private DateTime? _toDate;
-    private string? _error;
-    private bool _busy;
-    private bool _chartsDirty;
+    private static readonly (string Label, int? Weeks)[] Ranges = [("4 weeks", 4), ("12 weeks", 12), ("1 year", 52), ("All", null)];
+    private static readonly string[] DayColors = ["--plate-1", "--plate-2", "--plate-3", "--plate-4", "--plate-5"];
 
-    protected override async Task OnInitializedAsync() => await ReloadAsync();
+    private ProgressDto? _progress;
+    private Guid? _exerciseId;
+    private int? _weeks = 12;
+    private bool _custom;
+    private DateTime? _from;
+    private DateTime? _to;
+    private bool _chartsDirty;
+    private string? _error;
+
+    private IReadOnlyList<ExerciseTrendPointDto> Trend => _progress!.ExerciseTrend;
+
+    private bool Weighted => Trend.Any(point => point.MaxWeight is > 0);
+
+    private IEnumerable<decimal> Measures => Trend.Select(point => Weighted ? point.MaxWeight ?? 0 : point.TotalReps);
+
+    private string Best => PrescriptionText.Number(Measures.Max());
+
+    private string Change
+    {
+        get
+        {
+            var delta = Measures.Last() - Measures.First();
+            return Trend.Count < 2 ? "–" : delta == 0 ? "0" : $"{(delta > 0 ? "+" : "−")}{PrescriptionText.Number(Math.Abs(delta))}";
+        }
+    }
+
+    private string TrendSummary =>
+        $"Top weight went from {PrescriptionText.Number(Measures.First())} to {PrescriptionText.Number(Measures.Last())} {Settings.Unit} over {Trend.Count} workouts.";
+
+    private IEnumerable<IGrouping<DateTime, SessionVolumePointDto>> Weeks =>
+        _progress!.SessionVolume.GroupBy(point => WeekOf(point.Date.ToLocalTime().Date)).OrderBy(week => week.Key);
+
+    private string VolumeSummary =>
+        "Weekly volume: " + string.Join(", ", Weeks.Select(week => $"week of {week.Key:MMM d}, {week.Sum(point => point.Volume):N0}"));
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_chartsDirty || _progress is null)
+        if (_chartsDirty && _progress is not null)
         {
-            return;
+            _chartsDirty = false;
+            await RenderChartsAsync();
         }
-
-        _chartsDirty = false;
-        await RenderChartsAsync();
     }
 
-    private async Task OnFilterChangedAsync() => await ReloadAsync();
-
-    private async Task ClearDatesAsync()
+    private Task SetRangeAsync(int? weeks)
     {
-        _fromDate = null;
-        _toDate = null;
-        await ReloadAsync();
+        _custom = false;
+        _weeks = weeks;
+        return ReloadAsync();
+    }
+
+    private void BeginCustom()
+    {
+        if (!_custom)
+        {
+            _custom = true;
+            _to = DateTime.Today;
+            _from = _progress?.From?.ToLocalTime().Date ?? DateTime.Today.AddDays(-7 * (_weeks ?? 52));
+        }
+    }
+
+    private Task SelectExerciseAsync(ChangeEventArgs args)
+    {
+        _exerciseId = Guid.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        return ReloadAsync();
     }
 
     private async Task ReloadAsync()
     {
-        _busy = true;
         _error = null;
         try
         {
-            Guid? exerciseId = Guid.TryParse(_selectedExerciseId, out var parsed) ? parsed : null;
-            DateTimeOffset? from = _fromDate is DateTime fromLocal
-                ? new DateTimeOffset(DateTime.SpecifyKind(fromLocal.Date, DateTimeKind.Local))
-                : null;
-            DateTimeOffset? to = _toDate is DateTime toLocal
-                ? new DateTimeOffset(DateTime.SpecifyKind(toLocal.Date.AddDays(1).AddTicks(-1), DateTimeKind.Local))
-                : null;
-
-            _progress = await Api.GetProgressAsync(exerciseId, from, to);
-            if (_progress?.SelectedExerciseId is Guid selected)
-            {
-                _selectedExerciseId = selected.ToString();
-            }
-
+            await Settings.EnsureLoadedAsync();
+            var from = _custom ? _from : _weeks is int weeks ? DateTime.Today.AddDays(-7 * weeks) : null;
+            var to = _custom ? _to?.AddDays(1).AddTicks(-1) : null;
+            _progress = await Api.GetProgressAsync(_exerciseId, Local(from), Local(to));
+            _exerciseId = _progress?.SelectedExerciseId;
             _chartsDirty = true;
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
-            _progress = null;
-        }
-        finally
-        {
-            _busy = false;
         }
     }
+
+    private static DateTimeOffset? Local(DateTime? date) =>
+        date is DateTime value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Local)) : null;
 
     private async Task RenderChartsAsync()
     {
-        if (_progress is null)
-        {
-            return;
-        }
-
         await Charts.DestroyAllAsync();
-
-        if (_progress.SessionVolume.Count > 0)
+        if (Trend.Count > 0)
         {
-            var labels = _progress.SessionVolume
-                .Select(point => point.Date.ToLocalTime().ToString("MMM d"))
-                .ToList();
-            var volumes = _progress.SessionVolume
-                .Select(point => (decimal?)point.Volume)
-                .ToList();
-
-            await Charts.RenderLineAsync(
-                "session-volume-chart",
-                labels,
+            var labels = Trend.Select(point => point.Date.ToLocalTime().ToString("MMM d")).ToList();
+            if (Weighted)
+            {
+                await Charts.RenderAsync("weight-chart", new ChartSpec("line", labels,
                 [
-                    new ChartDataset(
-                        "Volume (lbs)",
-                        volumes,
-                        "#0f6e56",
-                        "rgba(15, 110, 86, 0.12)",
-                        Fill: true)
-                ],
-                "Volume");
+                    new ChartSeries("Top set", Trend.Select(point => point.MaxWeight).ToList(), "--rest"),
+                    new ChartSeries("Average", Trend.Select(point => point.AvgWeight).ToList(), "--ink-2", Quiet: true)
+                ], Settings.Unit));
+            }
+
+            await Charts.RenderAsync("reps-chart", new ChartSpec("bar", labels,
+                [new ChartSeries("Reps", Trend.Select(point => (decimal?)point.TotalReps).ToList(), "--line-strong")], "reps"));
         }
 
-        if (_progress.ExerciseTrend.Count > 0)
+        if (_progress!.SessionVolume.Count > 0)
         {
-            var labels = _progress.ExerciseTrend
-                .Select(point => point.Date.ToLocalTime().ToString("MMM d"))
-                .ToList();
-            var maxWeights = _progress.ExerciseTrend
-                .Select(point => point.MaxWeight)
-                .ToList();
-            var avgWeights = _progress.ExerciseTrend
-                .Select(point => point.AvgWeight)
-                .ToList();
-            var totalReps = _progress.ExerciseTrend
-                .Select(point => (decimal?)point.TotalReps)
-                .ToList();
-
-            await Charts.RenderLineAsync(
-                "exercise-trend-chart",
-                labels,
-                [
-                    new ChartDataset("Max weight", maxWeights, "#0f6e56"),
-                    new ChartDataset("Avg weight", avgWeights, "#3d8b74"),
-                    new ChartDataset("Total reps", totalReps, "#5b6b7c", Tension: 0.2, YAxisId: "y1")
-                ],
-                "Weight (lbs)",
-                "Reps");
+            var weeks = FilledWeeks();
+            var names = _progress.SessionVolume.GroupBy(point => point.Label).OrderByDescending(day => day.Count()).Select(day => day.Key).ToList();
+            var series = names.Select((name, index) => new ChartSeries(
+                name,
+                weeks.Select(week => (decimal?)_progress.SessionVolume
+                    .Where(point => point.Label == name && WeekOf(point.Date.ToLocalTime().Date) == week)
+                    .Sum(point => point.Volume)).ToList(),
+                DayColors[Math.Min(index, DayColors.Length - 1)])).ToList();
+            await Charts.RenderAsync("volume-chart", new ChartSpec("bar", weeks.Select(week => week.ToString("MMM d")).ToList(), series, Settings.Unit, Stacked: true));
         }
     }
+
+    // Weeks off show as gaps instead of disappearing from the axis.
+    private List<DateTime> FilledWeeks()
+    {
+        var first = Weeks.First().Key;
+        var last = Weeks.Last().Key;
+        return Enumerable.Range(0, (last - first).Days / 7 + 1).Select(offset => first.AddDays(offset * 7)).ToList();
+    }
+
+    private static DateTime WeekOf(DateTime date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
 
     public async ValueTask DisposeAsync() => await Charts.DestroyAllAsync();
 }

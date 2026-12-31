@@ -47,8 +47,7 @@ public static class ProgressEndpoints
                 {
                     var completed = session.Sets.Where(set => set.Completed && !set.Skipped).ToList();
                     var volume = completed.Sum(set => ProgressAnalytics.SetVolume(set.Reps, set.Weight));
-                    var label = session.RegimenDay?.Name
-                        ?? session.StartedAt.ToLocalTime().ToString("MMM d");
+                    var label = session.RegimenDay?.Name ?? session.RegimenDayName ?? "Workout";
                     return new SessionVolumePointDto(
                         session.Id,
                         session.StartedAt,

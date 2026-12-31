@@ -1,162 +1,119 @@
 @page "/invites"
-@using MinMax.Application.Contracts
 @inject ApiClient Api
+@inject UiService Ui
+@inject NavigationManager Nav
 
 <PageTitle>Invites · MinMax</PageTitle>
 
+<a class="back-link" href="settings"><Icon Name="left" /> Settings</a>
 <div class="page-head">
-    <div>
-        <p class="eyebrow">Household access</p>
-        <h1>Invites</h1>
-        <p class="lede">Generate invite links for siblings. Redeem creates a user access token; the shared API key still works for local Luke use. Data stays shared (no tenants yet).</p>
-    </div>
+    <h1>Invites</h1>
+    <p>Each link signs one person in under their own name, so their workouts stay separate from yours. Regimens and exercises are shared.</p>
 </div>
 
-@if (!string.IsNullOrWhiteSpace(_error))
-{
-    <p class="error">@_error</p>
-}
-@if (!string.IsNullOrWhiteSpace(_info))
-{
-    <p class="muted">@_info</p>
-}
+<ErrorNotice Message="@_error" OnRetry="@(_invites is null ? EventCallback.Factory.Create(this, ReloadAsync) : default)" />
 
-@if (_me is not null)
+@if (_invites is null || _users is null)
 {
-    <p class="muted">Signed in as <strong>@_me.DisplayName</strong> (@_me.Kind).</p>
+    @if (_error is null)
+    {
+        <Skeleton Rows="4" />
+    }
 }
+else
+{
+    <form class="invite-form" @onsubmit="CreateAsync">
+        <label class="field"><span>Who is it for? <small>optional</small></span><input type="text" maxlength="200" autocomplete="off" @bind="_note" /></label>
+        <label class="field">
+            <span>Works for</span>
+            <select @bind="_days">
+                <option value="1">1 day</option>
+                <option value="7">1 week</option>
+                <option value="14">2 weeks</option>
+                <option value="0">No limit</option>
+            </select>
+        </label>
+        <button class="btn go" type="submit" disabled="@_busy">Create link</button>
+    </form>
 
-<section class="panel">
-    <h2>Create invite</h2>
-    <EditForm Model="_form" OnValidSubmit="CreateAsync">
-        <div class="grid two">
-            <label>
-                Expires in days (optional)
-                <InputNumber @bind-Value="_form.ExpiresInDays" />
-            </label>
-            <label>
-                Note
-                <InputText @bind-Value="_form.Note" />
-            </label>
+    @if (_latest is not null)
+    {
+        <div class="copy-box" role="status">
+            <code>@LinkFor(_latest)</code>
+            <button class="btn" type="button" @onclick="() => CopyAsync(_latest)">@(_copied == _latest.Id ? "Copied" : "Copy link")</button>
         </div>
-        <div class="actions">
-            <button class="btn primary" type="submit" disabled="@_busy">Create invite</button>
-        </div>
-    </EditForm>
-    @if (!string.IsNullOrWhiteSpace(_lastJoinUrl))
-    {
-        <p class="muted">Latest join path: <code>@_lastJoinUrl</code> — open on this host as <a href="@_lastJoinUrl">@_lastJoinUrl</a></p>
     }
-</section>
 
-<section class="panel">
-    <h2>Users</h2>
-    @if (_users is null)
-    {
-        <p class="muted">Loading…</p>
-    }
-    else if (_users.Count == 0)
-    {
-        <p class="muted">No redeemed users yet.</p>
-    }
-    else
-    {
-        <table class="table compact">
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>Created</th>
-                    <th>Last seen</th>
-                    <th>Active</th>
-                </tr>
-            </thead>
-            <tbody>
+    <section class="group">
+        <h2>People</h2>
+        @if (_users.Count == 0)
+        {
+            <p class="none">Nobody has joined yet.</p>
+        }
+        else
+        {
+            <ul class="rows">
                 @foreach (var user in _users)
                 {
-                    <tr>
-                        <td>@user.DisplayName</td>
-                        <td>@user.CreatedAt.ToLocalTime().ToString("g")</td>
-                        <td>@(user.LastSeenAt?.ToLocalTime().ToString("g") ?? "—")</td>
-                        <td>@(user.IsActive ? "yes" : "no")</td>
-                    </tr>
+                    <li>
+                        <div>
+                            <strong>@user.DisplayName</strong>
+                            <span>Joined @Date(user.CreatedAt)@(user.LastSeenAt is { } seen ? $", last seen {Date(seen)}" : null)@(user.IsActive ? null : ", inactive")</span>
+                        </div>
+                    </li>
                 }
-            </tbody>
-        </table>
-    }
-</section>
+            </ul>
+        }
+    </section>
 
-<section class="panel">
-    <h2>Invite history</h2>
-    @if (_invites is null)
-    {
-        <p class="muted">Loading…</p>
-    }
-    else if (_invites.Count == 0)
-    {
-        <p class="muted">No invites yet.</p>
-    }
-    else
-    {
-        <table class="table compact">
-            <thead>
-                <tr>
-                    <th>Code</th>
-                    <th>Created</th>
-                    <th>Expires</th>
-                    <th>Redeemed</th>
-                    <th>Note</th>
-                </tr>
-            </thead>
-            <tbody>
+    <section class="group">
+        <h2>Links</h2>
+        @if (_invites.Count == 0)
+        {
+            <p class="none">No links yet.</p>
+        }
+        else
+        {
+            <ul class="rows">
                 @foreach (var invite in _invites)
                 {
-                    <tr>
-                        <td>
-                            <code>@invite.Code</code>
-                            <div><a href="@invite.RedeemPath">@invite.RedeemPath</a></div>
-                        </td>
-                        <td>@invite.CreatedAt.ToLocalTime().ToString("g")</td>
-                        <td>@(invite.ExpiresAt?.ToLocalTime().ToString("g") ?? "—")</td>
-                        <td>
-                            @if (invite.RedeemedAt is null)
-                            {
-                                <span class="muted">open</span>
-                            }
-                            else
-                            {
-                                <span>@(invite.RedeemedByDisplayName ?? "user") · @invite.RedeemedAt.Value.ToLocalTime().ToString("g")</span>
-                            }
-                        </td>
-                        <td>@(invite.Note ?? "—")</td>
-                    </tr>
+                    <li>
+                        <div>
+                            <strong>@(string.IsNullOrWhiteSpace(invite.Note) ? invite.Code : invite.Note)</strong>
+                            <span>@State(invite)</span>
+                        </div>
+                        @if (IsOpen(invite))
+                        {
+                            <button class="btn" type="button" aria-label="@($"Copy link {invite.Note ?? invite.Code}")" @onclick="() => CopyAsync(invite)">@(_copied == invite.Id ? "Copied" : "Copy link")</button>
+                        }
+                    </li>
                 }
-            </tbody>
-        </table>
-    }
-</section>
+            </ul>
+        }
+    </section>
+}
 
 @code {
-    private MeDto? _me;
     private List<InviteDto>? _invites;
     private List<UserDto>? _users;
-    private readonly CreateForm _form = new();
+    private InviteDto? _latest;
+    private Guid? _copied;
+    private string? _note;
+    private int _days = 14;
     private bool _busy;
     private string? _error;
-    private string? _info;
-    private string? _lastJoinUrl;
 
-    protected override async Task OnInitializedAsync() => await ReloadAsync();
+    protected override Task OnInitializedAsync() => ReloadAsync();
 
     private async Task ReloadAsync()
     {
         _error = null;
         try
         {
-            _me = await Api.GetMeAsync();
-            _invites = await Api.GetInvitesAsync() ?? [];
             _users = await Api.GetUsersAsync() ?? [];
+            _invites = await Api.GetInvitesAsync() ?? [];
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
         }
@@ -166,19 +123,13 @@
     {
         _busy = true;
         _error = null;
-        _info = null;
         try
         {
-            var invite = await Api.CreateInviteAsync(new CreateInviteRequest(_form.ExpiresInDays, _form.Note));
-            if (invite is not null)
-            {
-                _lastJoinUrl = invite.RedeemPath;
-                _info = $"Created {invite.Code}";
-                _form.Note = null;
-                await ReloadAsync();
-            }
+            _latest = await Api.CreateInviteAsync(new CreateInviteRequest(_days == 0 ? null : _days, string.IsNullOrWhiteSpace(_note) ? null : _note.Trim()));
+            _note = null;
+            await ReloadAsync();
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
             _error = ex.Message;
         }
@@ -188,9 +139,29 @@
         }
     }
 
-    private sealed class CreateForm
+    private async Task CopyAsync(InviteDto invite)
     {
-        public int? ExpiresInDays { get; set; } = 14;
-        public string? Note { get; set; }
+        if (await Ui.CopyAsync(LinkFor(invite)))
+        {
+            _copied = invite.Id;
+        }
+        else
+        {
+            _latest = invite;
+            _error = "This browser wouldn't copy the link. Select it below and copy it yourself.";
+        }
     }
+
+    private string LinkFor(InviteDto invite) => Nav.ToAbsoluteUri(invite.RedeemPath.TrimStart('/')).ToString();
+
+    private static bool IsOpen(InviteDto invite) =>
+        invite.RedeemedAt is null && (invite.ExpiresAt is null || invite.ExpiresAt > DateTimeOffset.UtcNow);
+
+    private static string State(InviteDto invite) =>
+        invite.RedeemedAt is { } used ? $"Used by {invite.RedeemedByDisplayName ?? "someone"} on {Date(used)}"
+        : invite.ExpiresAt is not { } expires ? "Not used yet, no time limit"
+        : expires > DateTimeOffset.UtcNow ? $"Not used yet, works until {Date(expires)}"
+        : $"Ran out on {Date(expires)}";
+
+    private static string Date(DateTimeOffset when) => when.ToLocalTime().ToString("MMM d");
 }

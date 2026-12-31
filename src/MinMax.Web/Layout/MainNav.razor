@@ -1,0 +1,44 @@
+@implements IDisposable
+@inject NavigationManager Nav
+
+<nav class="@Class" aria-label="Main">
+    @foreach (var item in Items)
+    {
+        var active = item.IsActive(Path);
+        <a href="@item.Href" class="@(active ? "active" : null)" aria-current="@(active ? "page" : null)">
+            @if (Icons)
+            {
+                <Icon Name="@item.Icon" />
+            }
+            <span>@item.Label</span>
+        </a>
+    }
+</nav>
+
+@code {
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public bool Icons { get; set; }
+
+    private static readonly NavItem[] Items =
+    [
+        new("Train", "", "train", ["", "workout"]),
+        new("Regimens", "regimens", "plan", ["regimens", "exercises"]),
+        new("History", "history", "history", ["history"]),
+        new("Progress", "progress", "progress", ["progress", "heatmap"]),
+        new("Settings", "settings", "settings", ["settings", "invites", "join"])
+    ];
+
+    private string Path => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Split('/')[0];
+
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) => StateHasChanged();
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+
+    private sealed record NavItem(string Label, string Href, string Icon, string[] Sections)
+    {
+        public bool IsActive(string path) => Sections.Contains(path, StringComparer.OrdinalIgnoreCase);
+    }
+}

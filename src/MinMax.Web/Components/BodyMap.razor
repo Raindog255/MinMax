@@ -1,0 +1,70 @@
+@* Front and back views, tinted by heat. The right half is drawn, then mirrored.
+   Pointer only: the ranked list beside it does the same job for keyboards and screen readers. *@
+
+<div class="body-map" aria-hidden="true">
+    @Figure("Front", Front)
+    @Figure("Back", Back)
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, MuscleHeatRegionDto> Regions { get; set; } = default!;
+
+    [Parameter] public string? Selected { get; set; }
+
+    [Parameter] public EventCallback<string> OnSelect { get; set; }
+
+    private RenderFragment Figure(string caption, (string Slug, string Path)[] muscles) => @<figure>
+        <svg viewBox="16 4 168 412">
+            <ellipse class="body-base" cx="100" cy="28" rx="16" ry="20" />
+            @foreach (var side in Sides)
+            {
+                <g transform="@side">
+                    <path class="body-base" d="@Base" />
+                    @foreach (var (slug, path) in muscles)
+                    {
+                        var region = Regions.GetValueOrDefault(slug);
+                        <path class="muscle @(region?.Intensity > 0 ? "warm" : null) @(slug == Selected ? "selected" : null)" d="@path"
+                              style="@Heat(region?.Intensity ?? 0)" data-muscle="@slug" @onclick="() => OnSelect.InvokeAsync(slug)" />
+                    }
+                </g>
+            }
+        </svg>
+        <figcaption>@caption</figcaption>
+    </figure>;
+
+    public static string Heat(double intensity) =>
+        $"--heat:{(Math.Clamp(intensity, 0, 1) * 100).ToString("0", CultureInfo.InvariantCulture)}%";
+
+    private static readonly string?[] Sides = [null, "matrix(-1 0 0 1 200 0)"];
+
+    private const string Base = "M100 50 L109 50 C109 60 112 64 122 67 C136 70 148 74 152 88 C155 98 156 110 158 124 C161 138 166 152 169 168 C172 182 174 196 176 208 C179 216 178 226 173 230 C168 230 165 222 164 212 C160 196 153 180 149 166 C146 152 143 138 140 124 C139 118 138 114 137 112 C136 130 133 146 132 162 C132 174 136 186 138 202 C140 226 138 250 134 274 C132 286 132 292 133 302 C135 320 132 340 127 360 C125 374 124 386 125 396 C130 402 132 408 126 410 L112 410 C108 408 109 400 110 392 C109 374 107 356 107 338 C106 322 107 308 108 298 C107 280 105 250 102 222 L100 214 Z";
+
+    private static readonly (string Slug, string Path)[] Front =
+    [
+        ("chest", "M101 78 C112 74 124 75 132 82 C136 90 135 102 130 108 C122 114 109 113 101 108 Z"),
+        ("front-delts", "M126 71 C138 72 147 78 149 88 C146 94 141 97 137 98 C138 90 134 80 124 74 Z"),
+        ("side-delts", "M149 84 C154 90 156 100 157 112 C152 110 147 104 143 98 C147 95 149 90 149 84 Z"),
+        ("biceps", "M139 101 C147 104 154 112 157 120 C159 130 160 138 160 144 C155 148 150 148 147 146 C143 132 140 116 139 101 Z"),
+        ("forearms", "M147 150 C153 152 159 150 162 148 C167 162 171 180 173 200 C170 203 166 203 164 201 C158 184 151 168 147 150 Z"),
+        ("abs", "M101 113 C107 116 112 117 117 116 C118 132 118 152 115 172 C111 182 106 190 101 194 Z"),
+        ("obliques", "M120 115 C126 114 131 111 134 107 C134 124 130 142 130 158 C130 166 131 172 131 176 C126 178 121 176 118 172 C121 154 121 134 120 115 Z"),
+        ("hip-flexors", "M117 176 C122 180 128 181 132 180 C134 186 135 192 136 198 C126 200 112 206 104 212 C102 208 102 202 102 198 C108 192 113 184 117 176 Z"),
+        ("quads", "M137 202 C140 224 138 250 133 274 C130 284 124 288 118 286 C112 284 109 276 108 264 C106 246 104 230 104 216 C114 210 126 204 137 202 Z"),
+        ("calves", "M132 304 C134 320 131 340 126 358 C122 362 116 360 113 356 C109 340 108 320 110 304 C117 308 126 308 132 304 Z")
+    ];
+
+    private static readonly (string Slug, string Path)[] Back =
+    [
+        ("traps", "M101 52 L107 52 C108 62 114 68 126 71 C120 76 112 84 108 96 C106 104 103 112 101 116 Z"),
+        ("rear-delts", "M128 72 C140 73 148 79 149 90 C143 94 135 94 129 90 C125 86 121 82 119 79 Z"),
+        ("side-delts", "M149 84 C154 90 156 100 157 112 C152 110 147 104 143 98 C147 95 149 90 149 84 Z"),
+        ("upper-back", "M117 81 C122 88 129 94 137 96 C137 102 136 106 134 110 C124 112 114 114 104 120 C107 108 110 92 117 81 Z"),
+        ("lats", "M134 113 C134 128 131 142 128 154 C122 150 112 142 104 128 C103 124 104 123 106 122 C114 117 124 114 134 113 Z"),
+        ("triceps", "M139 101 C147 104 154 112 157 120 C159 130 160 138 160 144 C155 148 150 148 147 146 C143 132 140 116 139 101 Z"),
+        ("forearms", "M147 150 C153 152 159 150 162 148 C167 162 171 180 173 200 C170 203 166 203 164 201 C158 184 151 168 147 150 Z"),
+        ("lower-back", "M101 126 C106 138 116 150 127 158 C127 166 129 172 130 176 C120 176 110 180 101 188 Z"),
+        ("glutes", "M101 192 C110 183 122 179 132 180 C137 190 139 202 138 212 C130 222 114 224 104 218 C102 210 101 200 101 192 Z"),
+        ("hamstrings", "M105 222 C114 227 128 226 138 218 C139 238 137 258 133 276 C129 284 121 286 114 284 C110 276 108 264 107 250 C106 240 105 230 105 222 Z"),
+        ("calves", "M132 296 C136 314 133 336 127 354 C122 360 116 358 113 354 C108 338 107 316 110 296 C116 290 126 290 132 296 Z")
+    ];
+}

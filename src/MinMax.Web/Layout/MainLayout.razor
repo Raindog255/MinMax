@@ -1,17 +1,21 @@
-﻿@inherits LayoutComponentBase
-<AuthBootstrap />
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
+@inherits LayoutComponentBase
 
-    <main>
-        <div class="top-row px-4">
-            <a href="invites">Invites</a>
-        </div>
+<a class="skip-link" href="@SkipTarget">Skip to content</a>
 
-        <article class="content px-4">
-            @Body
-        </article>
-    </main>
-</div>
+<header class="app-bar">
+    <a class="wordmark" href="" aria-label="MinMax home">MinMax</a>
+    <MainNav Class="app-nav" />
+</header>
+
+<main id="content" class="page" tabindex="-1">
+    @Body
+</main>
+
+<MainNav Class="tab-bar" Icons />
+
+@code {
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    // With <base href="/">, a bare "#content" would point at the home page.
+    private string SkipTarget => $"{Nav.Uri.Split('#')[0]}#content";
+}

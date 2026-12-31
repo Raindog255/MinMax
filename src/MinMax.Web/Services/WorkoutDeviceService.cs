@@ -22,7 +22,7 @@ public sealed class WorkoutDeviceService : IAsyncDisposable
     public Task ReleaseWakeLockAsync() =>
         _js.InvokeVoidAsync("minmaxRunner.releaseWakeLock").AsTask();
 
-    public Task EnterFullscreenAsync(string? elementId = "workout-runner") =>
+    public Task EnterFullscreenAsync(string? elementId = null) =>
         _js.InvokeVoidAsync("minmaxRunner.enterFullscreen", elementId).AsTask();
 
     public Task ExitFullscreenAsync() =>
@@ -37,6 +37,12 @@ public sealed class WorkoutDeviceService : IAsyncDisposable
 
     public Task StopFlatDetectionAsync() =>
         _js.InvokeVoidAsync("minmaxRunner.stopFlatDetection").AsTask();
+
+    public Task ResetFlatAsync() =>
+        _js.InvokeVoidAsync("minmaxRunner.resetFlat").AsTask();
+
+    public Task<DeviceCapabilities> GetCapabilitiesAsync() =>
+        _js.InvokeAsync<DeviceCapabilities>("minmaxRunner.capabilities").AsTask();
 
     public Task RestEndCueAsync(string mode) =>
         _js.InvokeVoidAsync("minmaxRunner.restEndCue", mode).AsTask();
@@ -81,3 +87,10 @@ public sealed class WorkoutDeviceService : IAsyncDisposable
         public string? Reason { get; set; }
     }
 }
+
+public sealed record DeviceCapabilities(
+    bool SecureContext,
+    bool WakeLock,
+    bool Vibrate,
+    bool Motion,
+    bool Fullscreen);
