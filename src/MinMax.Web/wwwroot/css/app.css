@@ -2249,6 +2249,10 @@ html.minmax-blank body {
     scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom));
   }
 
+  .day-head .day-notes {
+    min-height: 44px;
+  }
+
   .app-bar {
     display: none;
   }
