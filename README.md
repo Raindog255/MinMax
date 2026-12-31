@@ -4,6 +4,7 @@ Personal workout regimen designer + phone runner. ASP.NET Core 8 API + Blazor WA
 
 Phase 1: exercise library and regimen designer.  
 Phase 2: phone workout runner (set logging, rest timer, wake lock, rest cues, resume, history) + Android Add to Home Screen.  
+UI rework: one design system across every page, a sheet-style designer that saves as you type, and a runner with a fixed log area and a clock-based rest timer.  
 Also: invite-link auth foundation + GitHub Actions CI.
 
 ## Prerequisites
@@ -73,7 +74,7 @@ cd C:\Dev\MinMax
 ```
 
 - API: http://localhost:5080 (Swagger in Development; `/health` is open)
-- UI: http://localhost:5081 → **Workout**, **History**, **Progress**, **Settings**, **Invites**
+- UI: http://localhost:5081 → **Train**, **Regimens** (and Exercises), **History**, **Progress** (and Heatmap), **Settings** (and Invites)
 - Phone (same Wi‑Fi or Tailscale): see **Home phone access** below
 
 Auth header for API calls (shared household key — still the default local Luke path):
@@ -84,12 +85,12 @@ Authorization: Bearer minmax-dev-key-change-me
 
 ### Quick smoke (runner)
 
-1. Ensure a regimen day has at least one prescription (designer or overview).
-2. Open http://localhost:5081/workout → start the day (or use overview **Start**).
-3. Log a set (weight / reps / RPE / %1RM) → Complete → rest timer runs.
-4. Refresh the page → session resumes (in-progress API + `localStorage`).
-5. Settings → rest-end cue (vibrate / sound / both / silent).
-6. Finish → History shows the session.
+1. **Regimens** → name a new one → add a day → type an exercise name and press Enter → fill in sets, reps, weight and rest. It saves as you go.
+2. Open **Train** → start the day it suggests, or any other.
+3. Adjust weight, reps or RPE → **Log set** → the rest timer runs.
+4. Refresh during the rest → the workout and the remaining rest are still there.
+5. Settings → When rest ends (both / vibrate / sound / silent) → **Test it**.
+6. **Finish workout** → History opens on the workout you just did.
 
 ### Home phone access (LAN / Tailscale — no paid hosting)
 
@@ -119,13 +120,22 @@ API is on the same host at port **5080**. Opening the UI from a non-localhost ho
 
 **Tailscale (recommended off-home):** install Tailscale on the PC and phone, `tailscale up`, then use the Tailscale IPv4 from `show-home-urls.ps1`. Free personal plan is enough — no cloud app host required.
 
-**Secure context / PWA:** Android Chrome treats `http://localhost` as secure; plain `http://192.168…` is **not** a secure context, so Wake Lock / install prompts may be limited on LAN HTTP. Tailscale MagicDNS HTTPS or a local TLS terminator improves that; for logging sets over HTTP on home Wi‑Fi the app still works.
+**Secure context / PWA:** Android Chrome treats `http://localhost` as secure; plain `http://192.168…` or `http://100.…` is **not** a secure context, so keeping the screen on, blanking when the phone lies flat, and installing are blocked there. Logging sets still works. **Settings → This device** shows what the browser allows.
+
+**HTTPS through Tailscale:** the UI and the API both need HTTPS, because an HTTPS page can't call an HTTP API. When the page is HTTPS, the UI calls `https://<same host>:5080`. With HTTPS certificates turned on for your tailnet:
+
+```powershell
+tailscale serve --bg --https=443 http://127.0.0.1:5081
+tailscale serve --bg --https=5080 http://127.0.0.1:5080
+```
+
+Then open `https://<pc-name>.<tailnet>.ts.net` on the phone. This setup has not been tried on a real tailnet yet.
 
 ### Android Add to Home Screen
 
 1. Open the UI in **Android Chrome** via LAN, Tailscale, or `adb reverse` to localhost ([secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts) rules apply for install / Wake Lock).
 2. Prefer Tailscale or localhost reverse so `Api:BaseUrl` rewrite + PWA features both work; LAN HTTP is fine for basic runner testing.
-3. Chrome menu → **Install app** / **Add to Home screen**. Home also shows an **Install app** button when `beforeinstallprompt` fires.
+3. Chrome menu → **Install app** / **Add to Home screen**. Train and Settings also show an **Install** button when `beforeinstallprompt` fires.
 4. Manifest: `wwwroot/manifest.webmanifest` (any + maskable 192/512 icons). Service worker: registered from `index.html`; published builds cache the Blazor shell via `service-worker.published.js`.
 
 ### Offline (static shell only)
@@ -147,7 +157,8 @@ dotnet publish src/MinMax.Web -c Release -o artifacts/web
 - `POST /invites/redeem` is **public** — body `{ "code", "displayName" }` returns a one-time user `accessToken`
 - Subsequent API calls accept either the shared `Service:ApiKey` **or** a redeemed user bearer token
 - UI: **Invites** (create/list) and **Join** (`/join/{code}`)
-- Regimens/exercises stay household-shared; **sessions are scoped per redeemed user** (API key still sees all)
+- Regimens/exercises stay household-shared; **sessions are scoped per redeemed user** (the API key still sees all in History, Progress and Heatmap, but resumes only its own workouts)
+- A joined person can go back to the shared key with **Settings → Switch to the household account**
 - WASM stores a redeemed token in `localStorage` (`minmax.userAccessToken`) and prefers it over `Api:Key`
 
 ### Muscle heatmap
@@ -156,7 +167,8 @@ dotnet publish src/MinMax.Web -c Release -o artifacts/web
 - Exercise designer maps `exercise_muscles` (one primary + up to 4 secondaries, activation 0–1)
 - `PUT /exercises/{id}/muscles` replaces mappings; create/update exercise also accept `muscles`
 - `GET /progress/muscle-heat?asOf=` — intensities from recent completed sets (volume × RPE × %1RM × activation, **48h** exponential fade, 14-day lookback, BW proxy 100 lbs)
-- Blazor **Heatmap** page: front/back SVG regions colored by intensity; tap a region for recent contributors
+- Intensity is measured against the hardest single session any muscle had in the lookback, so the map cools down on rest days
+- **Progress → Heatmap**: front and back figures plus a ranked list; pick a muscle to see which exercises worked it
 - Legacy `exercises.muscle_group` string stays for charts/filters
 
 ### Sample seed
@@ -175,15 +187,15 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `dotnet restore` / `build` / `t
 
 ## Phase 2 runner features
 
-- **Start** from Workout picker, regimen overview “Start”, or `/workout?dayId=…`
-- **Log** weight / reps / RPE / %1RM per set; complete or skip
-- **Rest timer** uses prescription rest (else exercise default)
+- **Start** from Train, regimen overview “Start”, or `/workout?dayId=…`
+- **Log** weight / reps / RPE / %1RM per set, or skip it; fix or undo a logged set; change exercise order mid-workout
+- **Rest timer** uses prescription rest (else exercise default); ±15 s, skip, and it keeps time through a refresh
 - **Screen Wake Lock** via JS interop while a session is active
 - **Flat blank mode** (optional): near-black overlay when the phone lies flat (orientation). **Browsers cannot set backlight brightness** — blank mode is UI-only
 - **Rest-end cues**: vibrate / sound / both / silent (Settings)
 - **Resume** in-progress session after refresh (API + `localStorage`)
-- **History**: recent sessions + expandable set detail; last weights shown on the current exercise
-- **Progress**: Chart.js charts for session volume and per-exercise weight/reps (`GET /progress`, exercise + date filters)
+- **History**: every session by month with volume and duration, expandable to each set; last time's sets shown next to today's
+- **Progress**: Chart.js charts for weekly volume and per-exercise weight/reps (`GET /progress`, exercise + date filters)
 - **Heatmap**: front/back body regions from `GET /progress/muscle-heat`
 - **PWA**: installable standalone shell on Android Chrome
 
@@ -195,7 +207,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `dotnet restore` / `build` / `t
 | Fullscreen | Works after gesture | Limited / may ignore |
 | Vibration | Supported | Not available |
 | Web Audio beep | Supported after gesture | Usually OK after gesture |
-| Device orientation (flat) | Works on HTTPS / localhost | May require permission prompt |
+| Device orientation (flat) | HTTPS / localhost; newer versions ask first | May require permission prompt |
 | Brightness API | **None** (blank overlay only) | **None** |
 | Add to Home Screen | Install app / A2HS | Share → Add to Home Screen (no Wake Lock) |
 

@@ -1809,9 +1809,8 @@ kbd {
   display: flex;
   flex-direction: column;
   align-items: center;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   justify-content: center;
-  min-height: 0;
   padding: 16px;
   border-radius: 18px;
   background: var(--rest-face);
@@ -2521,6 +2520,37 @@ html.minmax-blank body {
 
   .rest-face .btn {
     min-height: 46px;
+  }
+}
+
+@media (max-height: 680px) {
+  .stage {
+    padding-block: 6px;
+  }
+
+  .rest-face h2 {
+    display: none;
+  }
+
+  .rest-face .btn {
+    padding-inline: 4px;
+  }
+
+  .rest-digits {
+    font-size: 13dvh;
+  }
+
+  .rest-bar {
+    margin: 4px 0 8px;
+  }
+}
+
+/* The on-screen keyboard is open: keep the number being typed and the log button in view. */
+@media (max-width: 760px) and (max-height: 540px) {
+  .tab-bar,
+  .rpe,
+  .percent:not(:focus-within) {
+    display: none;
   }
 }
 

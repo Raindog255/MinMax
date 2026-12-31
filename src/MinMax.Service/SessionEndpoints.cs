@@ -36,7 +36,7 @@ public static class SessionEndpoints
         sessions.MapGet("/in-progress", async (HttpContext http, WorkoutDbContext db, CancellationToken cancellationToken) =>
         {
             var principal = GetPrincipal(http);
-            var session = await Scope(db.Sessions.AsNoTracking(), principal)
+            var session = await Own(db.Sessions.AsNoTracking(), principal)
                 .Include(item => item.RegimenDay)!.ThenInclude(day => day!.Regimen)
                 .Include(item => item.Sets)
                     .ThenInclude(set => set.Exercise)
@@ -80,7 +80,7 @@ public static class SessionEndpoints
                 return Results.BadRequest(new { error = "Day has no prescriptions to run." });
             }
 
-            var existing = await Scope(db.Sessions, principal)
+            var existing = await Own(db.Sessions, principal)
                 .Include(item => item.RegimenDay)!.ThenInclude(d => d!.Regimen)
                 .Include(item => item.Sets)
                     .ThenInclude(set => set.Exercise)
@@ -277,10 +277,8 @@ public static class SessionEndpoints
                 setsQuery = setsQuery.Where(item => item.SessionId != excluded);
             }
 
-            if (principal?.IsUser == true && principal.UserId is Guid userId)
-            {
-                setsQuery = setsQuery.Where(item => item.Session.CreatedByUserId == userId);
-            }
+            var ownerId = OwnerId(principal);
+            setsQuery = setsQuery.Where(item => item.Session.CreatedByUserId == ownerId);
 
             var lastSessionId = await setsQuery
                 .OrderByDescending(item => item.LoggedAt)
@@ -311,6 +309,19 @@ public static class SessionEndpoints
 
     private static AuthPrincipal? GetPrincipal(HttpContext http) =>
         http.Items[AuthPrincipal.HttpContextItemKey] as AuthPrincipal;
+
+    private static Guid? OwnerId(AuthPrincipal? principal) =>
+        principal?.IsUser == true ? principal.UserId : null;
+
+    /// <summary>
+    /// The caller's own workouts. Unlike <see cref="Scope"/>, the shared key only gets the ones started
+    /// with it, so another person's open workout never blocks or replaces the household's.
+    /// </summary>
+    private static IQueryable<Session> Own(IQueryable<Session> query, AuthPrincipal? principal)
+    {
+        var ownerId = OwnerId(principal);
+        return query.Where(item => item.CreatedByUserId == ownerId);
+    }
 
     private static IQueryable<Session> Scope(IQueryable<Session> query, AuthPrincipal? principal)
     {

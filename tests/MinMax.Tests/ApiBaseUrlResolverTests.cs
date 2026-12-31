@@ -45,12 +45,12 @@ public class ApiBaseUrlResolverTests
     }
 
     [Fact]
-    public void Keeps_api_scheme_and_port_when_rewriting_host()
+    public void Uses_https_for_the_api_when_the_page_is_https()
     {
         var result = ApiBaseUrlResolver.Resolve(
             "http://localhost:5080/",
             "https://minmax.ts.net/");
 
-        Assert.Equal("http://minmax.ts.net:5080/", result);
+        Assert.Equal("https://minmax.ts.net:5080/", result);
     }
 }
