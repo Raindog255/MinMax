@@ -110,25 +110,29 @@ else
         }
     }
 
-    private Task AskDeleteAsync(RegimenSummaryDto item) => _confirm!.AskAsync(new ConfirmDialog.Request(
-        $"Delete {item.Name}?",
-        item.IsActive
-            ? "Its days and prescriptions go with it. Workouts you logged stay in History. To only hide it from Train, open it and turn off Show in Train."
-            : "Its days and prescriptions go with it. Workouts you logged stay in History.",
-        "Delete regimen",
-        async () =>
+    private async Task AskDeleteAsync(RegimenSummaryDto item)
+    {
+        if (!await _confirm!.AskAsync(new ConfirmDialog.Request(
+                $"Delete {item.Name}?",
+                item.IsActive
+                    ? "Its days and prescriptions go with it. Workouts you logged stay in History. To only hide it from Train, open it and turn off Show in Train."
+                    : "Its days and prescriptions go with it. Workouts you logged stay in History.",
+                "Delete regimen",
+                Cancel: "Keep it")))
         {
-            try
-            {
-                await Api.DeleteRegimenAsync(item.Id);
-                await ReloadAsync();
-            }
-            catch (ApiException ex)
-            {
-                _error = ex.Message;
-            }
-        },
-        Cancel: "Keep it"));
+            return;
+        }
+
+        try
+        {
+            await Api.DeleteRegimenAsync(item.Id);
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
 
     private string Days(RegimenSummaryDto item)
     {

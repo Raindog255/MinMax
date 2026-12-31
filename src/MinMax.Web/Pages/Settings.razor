@@ -64,9 +64,9 @@ else
                     <p class="warn-text">You opened MinMax over plain HTTP, so the browser blocks keeping the screen on, motion sensing and installing. Use an HTTPS address, for example through Tailscale.</p>
                 }
                 <ul class="checks">
-                    @foreach (var (name, ok) in Checks(device))
+                    @foreach (var (name, ok, detail) in Checks(device))
                     {
-                        <li class="@(ok ? "ok" : null)"><Icon Name="@(ok ? "check" : "close")" /><span>@name</span><span>@(ok ? "Available" : "Not available here")</span></li>
+                        <li class="@(ok ? "ok" : null)"><Icon Name="@(ok ? "check" : "close")" /><span>@name</span><span>@(detail ?? (ok ? "Available" : "Not available here"))</span></li>
                     }
                 </ul>
             }
@@ -164,23 +164,30 @@ else
         _canInstall = Pwa.CanInstall;
     }
 
-    private Task AskSwitchAsync() => _confirm!.AskAsync(new ConfirmDialog.Request(
-        "Switch to the household account?",
-        $"This browser stops being signed in as {_me?.DisplayName}. To sign in as them again you need a new invite, which creates a new person.",
-        "Switch account",
-        async () =>
+    private async Task AskSwitchAsync()
+    {
+        if (await _confirm!.AskAsync(new ConfirmDialog.Request(
+                "Switch to the household account?",
+                $"This browser stops being signed in as {_me?.DisplayName}. To sign in as them again you need a new invite, which creates a new person.",
+                "Switch account",
+                Cancel: "Stay signed in")))
         {
             await Ui.StoreAsync(AuthSession.UserTokenStorageKey, null);
             Nav.NavigateTo("", forceLoad: true);
-        },
-        Cancel: "Stay signed in"));
+        }
+    }
 
-    private static IEnumerable<(string, bool)> Checks(DeviceCapabilities device) =>
+    private static IEnumerable<(string Name, bool Ok, string? Detail)> Checks(DeviceCapabilities device) =>
     [
-        ("Keep the screen on", device.WakeLock),
-        ("Vibrate", device.Vibrate),
-        ("Sense lying flat", device.Motion),
-        ("Full screen", device.Fullscreen)
+        ("Keep the screen on", device.WakeLock, null),
+        ("Vibrate", device.Vibrate, null),
+        ("Sense lying flat", device.Motion is "granted" or "prompt", device.Motion switch
+        {
+            "prompt" => "Asks in your next workout",
+            "denied" => "Blocked in site settings",
+            _ => null
+        }),
+        ("Full screen", device.Fullscreen, null)
     ];
 
     private static string Pressed(bool on) => on ? "true" : "false";

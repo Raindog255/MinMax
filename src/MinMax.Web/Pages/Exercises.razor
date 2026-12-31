@@ -302,23 +302,24 @@ else
     {
         await CloseAsync();
         var (id, name) = (_form.Id!.Value, _form.Name);
-        await _confirm!.AskAsync(new ConfirmDialog.Request(
-            $"Delete {name}?",
-            "This only works for exercises no regimen or logged workout uses.",
-            "Delete exercise",
-            async () =>
-            {
-                try
-                {
-                    await Api.DeleteExerciseAsync(id);
-                    await ReloadAsync();
-                }
-                catch (ApiException ex)
-                {
-                    _error = ex.Message;
-                }
-            },
-            Cancel: "Keep it"));
+        if (!await _confirm!.AskAsync(new ConfirmDialog.Request(
+                $"Delete {name}?",
+                "This only works for exercises no regimen or logged workout uses.",
+                "Delete exercise",
+                Cancel: "Keep it")))
+        {
+            return;
+        }
+
+        try
+        {
+            await Api.DeleteExerciseAsync(id);
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
     }
 
     private string GroupOf(ExerciseDto item) =>

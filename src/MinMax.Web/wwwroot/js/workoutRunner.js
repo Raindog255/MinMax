@@ -119,18 +119,6 @@ window.minmaxRunner = (function () {
     stopFlatDetection();
     flatCallback = dotNetRef;
 
-    if (typeof DeviceOrientationEvent !== "undefined"
-        && typeof DeviceOrientationEvent.requestPermission === "function") {
-      try {
-        const state = await DeviceOrientationEvent.requestPermission();
-        if (state !== "granted") {
-          return { ok: false, reason: "permission-denied" };
-        }
-      } catch (err) {
-        return { ok: false, reason: String(err && err.message ? err.message : err) };
-      }
-    }
-
     orientationHandler = (event) => {
       if (event.beta === null && event.gamma === null) {
         return;
@@ -146,10 +134,29 @@ window.minmaxRunner = (function () {
     };
 
     window.addEventListener("deviceorientation", orientationHandler, true);
+
+    // Browsers only show the motion prompt right after a tap. Opening a workout usually follows one;
+    // after a refresh it doesn't, so ask again on the next tap.
+    if (await askForMotion() !== "granted" && orientationHandler) {
+      document.addEventListener("click", askForMotion, { capture: true, once: true });
+    }
     return { ok: true };
   }
 
+  async function askForMotion() {
+    if (typeof DeviceOrientationEvent === "undefined"
+        || typeof DeviceOrientationEvent.requestPermission !== "function") {
+      return "granted";
+    }
+    try {
+      return await DeviceOrientationEvent.requestPermission();
+    } catch {
+      return "prompt";
+    }
+  }
+
   function stopFlatDetection() {
+    document.removeEventListener("click", askForMotion, { capture: true });
     if (orientationHandler) {
       window.removeEventListener("deviceorientation", orientationHandler, true);
       orientationHandler = null;
@@ -280,12 +287,26 @@ window.minmaxRunner = (function () {
   });
 
   // What this browser, over this connection, can really do. Shown in Settings.
-  function capabilities() {
+  async function motionState() {
+    if (!window.isSecureContext || !("DeviceOrientationEvent" in window) || !matchMedia("(pointer: coarse)").matches) {
+      return "none";
+    }
+    if (typeof DeviceOrientationEvent.requestPermission !== "function") {
+      return "granted";
+    }
+    try {
+      return (await navigator.permissions.query({ name: "accelerometer" })).state;
+    } catch {
+      return "prompt";
+    }
+  }
+
+  async function capabilities() {
     return {
       secureContext: window.isSecureContext,
       wakeLock: "wakeLock" in navigator,
       vibrate: "vibrate" in navigator && matchMedia("(pointer: coarse)").matches,
-      motion: window.isSecureContext && "DeviceOrientationEvent" in window && matchMedia("(pointer: coarse)").matches,
+      motion: await motionState(),
       fullscreen: !!document.documentElement.requestFullscreen
     };
   }

@@ -207,23 +207,27 @@ else
         }
     }
 
-    private Task AskDiscardAsync() => _confirm!.AskAsync(new ConfirmDialog.Request(
-        "Discard this workout?",
-        "Any logged sets stay in History, marked as stopped. You can't resume it.",
-        "Discard workout",
-        async () =>
+    private async Task AskDiscardAsync()
+    {
+        if (!await _confirm!.AskAsync(new ConfirmDialog.Request(
+                "Discard this workout?",
+                "Any logged sets stay in History, marked as stopped. You can't resume it.",
+                "Discard workout",
+                Cancel: "Keep it")))
         {
-            try
-            {
-                await Api.AbandonSessionAsync(_open!.Id);
-                await LoadAsync();
-            }
-            catch (ApiException ex)
-            {
-                _error = ex.Message;
-            }
-        },
-        Cancel: "Keep it"));
+            return;
+        }
+
+        try
+        {
+            await Api.AbandonSessionAsync(_open!.Id);
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
 
     private async Task InstallAsync()
     {

@@ -88,9 +88,10 @@ public sealed class WorkoutDeviceService : IAsyncDisposable
     }
 }
 
+/// <param name="Motion">"granted", "prompt", "denied", or "none" if the device can't sense it.</param>
 public sealed record DeviceCapabilities(
     bool SecureContext,
     bool WakeLock,
     bool Vibrate,
-    bool Motion,
+    string Motion,
     bool Fullscreen);

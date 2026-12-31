@@ -68,7 +68,6 @@ else
                     <div class="rx-row @(row == _dragged ? "dragging" : null) @(row == _dropTarget ? "drop" : null)" @key="row.Key"
                          role="group" aria-label="@row.ExerciseName"
                          @onkeydown="args => OnRowKeyAsync(day, row, args)"
-                         @ondragover:preventDefault="@(_dragged is not null && day.Rows.Contains(_dragged))"
                          @ondragenter="() => _dropTarget = _dragged is not null && day.Rows.Contains(_dragged) ? row : null"
                          @ondrop="() => DropAsync(day, row)">
                         <span class="grip" draggable="true" title="Drag to reorder" @ondragstart="() => _dragged = row" @ondragend="EndDrag"><Icon Name="grip" /></span>

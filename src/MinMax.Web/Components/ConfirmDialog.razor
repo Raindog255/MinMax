@@ -1,6 +1,6 @@
 @inject UiService Ui
 
-<dialog id="@_id" class="sheet" aria-labelledby="@($"{_id}-title")">
+<dialog id="@_id" class="sheet" aria-labelledby="@($"{_id}-title")" @onclose="() => _answer?.TrySetResult(false)">
     @if (_request is not null)
     {
         <h2 id="@($"{_id}-title")">@_request.Title</h2>
@@ -15,22 +15,22 @@
 @code {
     private readonly string _id = $"confirm-{Guid.NewGuid():N}";
     private Request? _request;
+    private TaskCompletionSource<bool>? _answer;
 
-    public async Task AskAsync(Request request)
+    /// <summary>Returns true if the user confirms, false on Cancel or Esc.</summary>
+    public async Task<bool> AskAsync(Request request)
     {
         _request = request;
+        _answer = new TaskCompletionSource<bool>();
         StateHasChanged();
         await Ui.OpenDialogAsync(_id);
+        return await _answer.Task;
     }
 
     private async Task ConfirmAsync()
     {
-        var action = _request?.Action;
+        _answer?.TrySetResult(true);
         await CloseAsync();
-        if (action is not null)
-        {
-            await action();
-        }
     }
 
     private async Task CloseAsync() => await Ui.CloseDialogAsync(_id);
@@ -39,7 +39,6 @@
         string Title,
         string Body,
         string Confirm,
-        Func<Task> Action,
         bool Danger = true,
         string Cancel = "Cancel");
 }

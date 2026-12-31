@@ -69,7 +69,12 @@ window.minmaxUi = (function () {
   // Selecting the old number on focus means typing replaces it.
   document.addEventListener("focusin", (event) => {
     if (event.target.matches && event.target.matches("input[data-select]")) {
-      requestAnimationFrame(() => event.target.select());
+      requestAnimationFrame(() => {
+        // select() would pull focus back if the user has already moved on.
+        if (document.activeElement === event.target) {
+          event.target.select();
+        }
+      });
     }
   });
 
@@ -93,6 +98,25 @@ window.minmaxUi = (function () {
       next.focus();
     } else {
       cell.blur();
+    }
+  });
+
+  // Browsers refuse drops unless dragover is cancelled. Rows only move within their own day.
+  document.addEventListener("dragstart", (event) => {
+    if (event.target.matches && event.target.matches("[data-sheet] [draggable]")) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", "");
+    }
+  });
+  document.addEventListener("dragover", (event) => {
+    const sheet = event.target.closest && event.target.closest("[data-sheet]");
+    if (sheet && sheet.querySelector(".dragging")) {
+      event.preventDefault();
+    }
+  });
+  document.addEventListener("drop", (event) => {
+    if (event.target.closest && event.target.closest("[data-sheet]")) {
+      event.preventDefault();
     }
   });
 
