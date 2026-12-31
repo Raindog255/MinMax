@@ -72,7 +72,7 @@ public sealed class RunnerLogicTests
 
         Assert.Equal(135m, SetPrefill.Weight(first, [first, second], []));
         Assert.Equal(140m, SetPrefill.Weight(second, [first, second], []));
-        Assert.Equal(77.8m, SetPrefill.Percent1Rm(second with { TargetPercent1Rm = 75m }, 140m));
+        Assert.Equal(77.8m, SetPrefill.PlannedPercent1Rm(second with { TargetPercent1Rm = 75m }, 140m));
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class RunnerLogicTests
 
         Assert.Equal(25m, SetPrefill.Weight(today, [today], last));
         Assert.Equal(9, SetPrefill.Reps(today, last));
-        Assert.Null(SetPrefill.Percent1Rm(today, 25m));
+        Assert.Null(SetPrefill.PlannedPercent1Rm(today, 25m));
     }
 
     private static RegimenDetailDto Regimen(params string[] days)

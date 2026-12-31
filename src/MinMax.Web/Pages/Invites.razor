@@ -8,7 +8,7 @@
 <a class="back-link" href="settings"><Icon Name="left" /> Settings</a>
 <div class="page-head">
     <h1>Invites</h1>
-    <p>Each link signs one person in under their own name, with their own history. Regimens and exercises are shared, and the household account can see everyone's workouts.</p>
+    <p>Each link signs one person in under their own name, with their own history. Regimens and exercises are shared. Workouts are not: nobody else sees them, including the household account.</p>
 </div>
 
 <ErrorNotice Message="@_error" OnRetry="@(_invites is null ? EventCallback.Factory.Create(this, ReloadAsync) : default)" />

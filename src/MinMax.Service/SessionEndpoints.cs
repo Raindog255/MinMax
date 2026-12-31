@@ -3,6 +3,7 @@ using MinMax.Application;
 using MinMax.Application.Contracts;
 using MinMax.Infrastructure;
 using MinMax.Infrastructure.Entities;
+using static MinMax.Service.SessionOwnership;
 
 namespace MinMax.Service;
 
@@ -16,7 +17,7 @@ public static class SessionEndpoints
         {
             var principal = GetPrincipal(http);
             var take = Math.Clamp(limit ?? 20, 1, 100);
-            var query = Scope(db.Sessions.AsNoTracking(), principal);
+            var query = db.Sessions.AsNoTracking().OwnedBy(principal);
             if (before is DateTimeOffset cursor)
             {
                 var beforeUtc = cursor.ToUniversalTime();
@@ -36,7 +37,7 @@ public static class SessionEndpoints
         sessions.MapGet("/in-progress", async (HttpContext http, WorkoutDbContext db, CancellationToken cancellationToken) =>
         {
             var principal = GetPrincipal(http);
-            var session = await Own(db.Sessions.AsNoTracking(), principal)
+            var session = await db.Sessions.AsNoTracking().OwnedBy(principal)
                 .Include(item => item.RegimenDay)!.ThenInclude(day => day!.Regimen)
                 .Include(item => item.Sets)
                     .ThenInclude(set => set.Exercise)
@@ -52,8 +53,8 @@ public static class SessionEndpoints
         sessions.MapGet("/{id:guid}", async (Guid id, HttpContext http, WorkoutDbContext db, CancellationToken cancellationToken) =>
         {
             var principal = GetPrincipal(http);
-            var session = await LoadSessionAsync(db, id, cancellationToken);
-            if (session is null || !CanAccess(session, principal))
+            var session = await LoadSessionAsync(db.Sessions.OwnedBy(principal), id, cancellationToken);
+            if (session is null)
             {
                 return Results.NotFound();
             }
@@ -80,7 +81,7 @@ public static class SessionEndpoints
                 return Results.BadRequest(new { error = "Day has no prescriptions to run." });
             }
 
-            var existing = await Own(db.Sessions, principal)
+            var existing = await db.Sessions.OwnedBy(principal)
                 .Include(item => item.RegimenDay)!.ThenInclude(d => d!.Regimen)
                 .Include(item => item.Sets)
                     .ThenInclude(set => set.Exercise)
@@ -111,7 +112,7 @@ public static class SessionEndpoints
                 RegimenDayId = day.Id,
                 RegimenDayName = day.Name,
                 RegimenName = day.Regimen.Name,
-                CreatedByUserId = principal?.IsUser == true ? principal.UserId : null,
+                CreatedByUserId = OwnerId(principal),
                 StartedAt = now,
                 Status = SessionStatus.InProgress,
                 Notes = TrimOrNull(request.Notes)
@@ -130,8 +131,6 @@ public static class SessionEndpoints
                         SetIndex = setIndex,
                         Weight = prescription.TargetWeight,
                         Reps = prescription.TargetReps ?? prescription.TargetRepsMin,
-                        Rpe = prescription.TargetRpe,
-                        Percent1Rm = prescription.TargetPercent1Rm,
                         Completed = false,
                         Skipped = false,
                         LoggedAt = now
@@ -142,7 +141,7 @@ public static class SessionEndpoints
             db.Sessions.Add(session);
             await db.SaveChangesAsync(cancellationToken);
 
-            var created = await LoadSessionAsync(db, session.Id, cancellationToken);
+            var created = await LoadSessionAsync(db.Sessions, session.Id, cancellationToken);
             return Results.Created($"/sessions/{session.Id}", ToDetail(created!));
         });
 
@@ -155,11 +154,11 @@ public static class SessionEndpoints
             CancellationToken cancellationToken) =>
         {
             var principal = GetPrincipal(http);
-            var session = await db.Sessions
+            var session = await db.Sessions.OwnedBy(principal)
                 .Include(item => item.Sets)
                 .FirstOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
 
-            if (session is null || !CanAccess(session, principal))
+            if (session is null)
             {
                 return Results.NotFound();
             }
@@ -197,7 +196,7 @@ public static class SessionEndpoints
 
             await db.SaveChangesAsync(cancellationToken);
 
-            var detail = await LoadSessionAsync(db, sessionId, cancellationToken);
+            var detail = await LoadSessionAsync(db.Sessions, sessionId, cancellationToken);
             return Results.Ok(ToDetail(detail!));
         });
 
@@ -209,8 +208,8 @@ public static class SessionEndpoints
             CancellationToken cancellationToken) =>
         {
             var principal = GetPrincipal(http);
-            var session = await db.Sessions.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
-            if (session is null || !CanAccess(session, principal))
+            var session = await db.Sessions.OwnedBy(principal).FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+            if (session is null)
             {
                 return Results.NotFound();
             }
@@ -228,15 +227,15 @@ public static class SessionEndpoints
             }
 
             await db.SaveChangesAsync(cancellationToken);
-            var detail = await LoadSessionAsync(db, id, cancellationToken);
+            var detail = await LoadSessionAsync(db.Sessions, id, cancellationToken);
             return Results.Ok(ToDetail(detail!));
         });
 
         sessions.MapPost("/{id:guid}/abandon", async (Guid id, HttpContext http, WorkoutDbContext db, CancellationToken cancellationToken) =>
         {
             var principal = GetPrincipal(http);
-            var session = await db.Sessions.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
-            if (session is null || !CanAccess(session, principal))
+            var session = await db.Sessions.OwnedBy(principal).FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+            if (session is null)
             {
                 return Results.NotFound();
             }
@@ -250,7 +249,7 @@ public static class SessionEndpoints
             session.CompletedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(cancellationToken);
 
-            var detail = await LoadSessionAsync(db, id, cancellationToken);
+            var detail = await LoadSessionAsync(db.Sessions, id, cancellationToken);
             return Results.Ok(ToDetail(detail!));
         });
 
@@ -270,15 +269,13 @@ public static class SessionEndpoints
 
             var setsQuery = db.SessionSets
                 .AsNoTracking()
+                .OwnedBy(principal)
                 .Where(item => item.ExerciseId == id && item.Completed);
 
             if (excludeSessionId is Guid excluded)
             {
                 setsQuery = setsQuery.Where(item => item.SessionId != excluded);
             }
-
-            var ownerId = OwnerId(principal);
-            setsQuery = setsQuery.Where(item => item.Session.CreatedByUserId == ownerId);
 
             var lastSessionId = await setsQuery
                 .OrderByDescending(item => item.LoggedAt)
@@ -307,45 +304,8 @@ public static class SessionEndpoints
         });
     }
 
-    private static AuthPrincipal? GetPrincipal(HttpContext http) =>
-        http.Items[AuthPrincipal.HttpContextItemKey] as AuthPrincipal;
-
-    private static Guid? OwnerId(AuthPrincipal? principal) =>
-        principal?.IsUser == true ? principal.UserId : null;
-
-    /// <summary>
-    /// The caller's own workouts. Unlike <see cref="Scope"/>, the shared key only gets the ones started
-    /// with it, so another person's open workout never blocks or replaces the household's.
-    /// </summary>
-    private static IQueryable<Session> Own(IQueryable<Session> query, AuthPrincipal? principal)
-    {
-        var ownerId = OwnerId(principal);
-        return query.Where(item => item.CreatedByUserId == ownerId);
-    }
-
-    private static IQueryable<Session> Scope(IQueryable<Session> query, AuthPrincipal? principal)
-    {
-        if (principal?.IsUser == true && principal.UserId is Guid userId)
-        {
-            return query.Where(item => item.CreatedByUserId == userId);
-        }
-
-        // Shared API key (or missing principal) sees household-wide sessions.
-        return query;
-    }
-
-    private static bool CanAccess(Session session, AuthPrincipal? principal)
-    {
-        if (principal?.IsUser != true)
-        {
-            return true;
-        }
-
-        return session.CreatedByUserId == principal.UserId;
-    }
-
-    private static async Task<Session?> LoadSessionAsync(WorkoutDbContext db, Guid id, CancellationToken cancellationToken) =>
-        await db.Sessions
+    private static async Task<Session?> LoadSessionAsync(IQueryable<Session> sessions, Guid id, CancellationToken cancellationToken) =>
+        await sessions
             .AsNoTracking()
             .Include(item => item.RegimenDay)!.ThenInclude(day => day!.Regimen)
             .Include(item => item.Sets)

@@ -159,21 +159,38 @@ else
                          Step="SetPrefill.WeightStep(Settings.Unit, _log.Weight)" Placeholder="Body" />
                 <Stepper Label="Reps" Value="_log.Reps" ValueChanged="value => _log.Reps = (int?)value"
                          Whole Max="PrescriptionText.MaxReps" Placeholder="0" />
-                <div class="rpe" role="group" aria-label="RPE, how hard it felt">
-                    <span aria-hidden="true">RPE</span>
+                <div class="rpe" role="group" aria-label="@RpeLabel">
+                    <span aria-hidden="true">
+                        RPE
+                        @if (JustLogged is not null)
+                        {
+                            <small>set @JustLogged.SetIndex</small>
+                        }
+                        else if (Active.TargetRpe is not null)
+                        {
+                            <small>aim @PrescriptionText.Number(Active.TargetRpe)</small>
+                        }
+                    </span>
                     @foreach (var value in RpeChoices)
                     {
-                        <button type="button" aria-pressed="@(_log.Rpe == value ? "true" : "false")" aria-label="@($"RPE {PrescriptionText.Number(value)}")"
-                                @onclick="() => _log.Rpe = _log.Rpe == value ? null : value">@PrescriptionText.Number(value)</button>
+                        var aim = value == RatedSet?.TargetRpe;
+                        <button type="button" class="@(aim ? "aim" : null)" aria-pressed="@(value == Rating ? "true" : "false")"
+                                aria-label="@($"RPE {PrescriptionText.Number(value)}{(aim ? ", the target" : null)}")"
+                                @onclick="() => RateAsync(value)">@PrescriptionText.Number(value)</button>
                     }
                 </div>
                 @if (_showPercent || Active.TargetPercent1Rm is not null)
                 {
-                    <label class="percent">
-                        <span>% of 1RM</span>
-                        <input type="text" inputmode="decimal" data-select autocomplete="off"
+                    <div class="percent">
+                        <label for="log-percent">% of 1RM</label>
+                        @if (PlannedPercent is { } planned)
+                        {
+                            <button class="btn" type="button" aria-pressed="@(_log.Percent1Rm == planned ? "true" : "false")"
+                                    @onclick="() => _log.Percent1Rm = _log.Percent1Rm == planned ? null : planned">Use @PrescriptionText.Number(planned)</button>
+                        }
+                        <input id="log-percent" type="text" inputmode="decimal" data-select autocomplete="off" placeholder="–"
                                @bind:get="PrescriptionText.Number(_log.Percent1Rm)" @bind:set="SetPercent" />
-                    </label>
+                    </div>
                 }
                 @if (_fixing is null)
                 {
@@ -328,8 +345,25 @@ else
         }
     }
 
+    /// <summary>
+    /// While resting, the RPE row rates the set just done. A rating tapped then can't be about the next
+    /// set, and saving it there would record an effort that wasn't felt.
+    /// </summary>
+    private SessionSetDto? JustLogged => Resting ? LastLogged : null;
+
+    private SessionSetDto? RatedSet => JustLogged ?? Active;
+
+    private decimal? Rating => JustLogged is { } logged ? logged.Rpe : _log.Rpe;
+
+    private string RpeLabel => JustLogged is { } logged
+        ? $"RPE, how hard {logged.ExerciseName} set {logged.SetIndex} felt. Optional."
+        : "RPE, how hard it felt. Optional.";
+
     private IEnumerable<decimal> RpeChoices =>
-        BaseRpe.Concat(new[] { _log.Rpe, Active?.TargetRpe }.OfType<decimal>()).Distinct().Order();
+        BaseRpe.Concat(new[] { Rating, RatedSet?.TargetRpe }.OfType<decimal>()).Distinct().Order();
+
+    /// <summary>What the plan's percentage comes to at the weight on the dial. Offered, never logged by itself.</summary>
+    private decimal? PlannedPercent => Active is { } set ? SetPrefill.PlannedPercent1Rm(set, _log.Weight) : null;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -401,17 +435,18 @@ else
             return;
         }
 
+        // RPE and % of 1RM start empty: a plan's numbers saved untouched would look like real ones.
         var weight = SetPrefill.Weight(set, Session!.Sets.Where(item => KeyOf(item) == KeyOf(set)), last);
-        (_log.Weight, _log.Reps, _log.Rpe, _log.Percent1Rm) =
-            (weight, SetPrefill.Reps(set, last), set.TargetRpe, SetPrefill.Percent1Rm(set, weight));
+        (_log.Weight, _log.Reps, _log.Rpe, _log.Percent1Rm) = (weight, SetPrefill.Reps(set, last), null, null);
     }
 
     private void SetWeight(decimal? weight)
     {
+        var followsPlan = _log.Percent1Rm is not null && _log.Percent1Rm == PlannedPercent;
         _log.Weight = weight;
-        if (Active is { TargetPercent1Rm: not null } set)
+        if (followsPlan)
         {
-            _log.Percent1Rm = SetPrefill.Percent1Rm(set, weight);
+            _log.Percent1Rm = PlannedPercent;
         }
     }
 
@@ -420,6 +455,29 @@ else
         if (PrescriptionText.TryParseNumber(text, 0, 150, out var value))
         {
             _log.Percent1Rm = value;
+        }
+    }
+
+    private async Task RateAsync(decimal value)
+    {
+        if (JustLogged is not { } logged)
+        {
+            _log.Rpe = _log.Rpe == value ? null : value;
+            return;
+        }
+
+        if (_busy)
+        {
+            return;
+        }
+
+        decimal? rating = logged.Rpe == value ? null : value;
+        if (await SendAsync(() => Api.UpdateSessionSetAsync(SessionId, logged.Id, new UpdateSessionSetRequest(
+                logged.Reps, logged.Weight, rating, logged.Percent1Rm, Completed: true, Skipped: false, logged.RestTakenSeconds))))
+        {
+            _announcement = rating is null
+                ? $"Set {logged.SetIndex} rating cleared."
+                : $"Set {logged.SetIndex} rated {PrescriptionText.Number(rating)}.";
         }
     }
 

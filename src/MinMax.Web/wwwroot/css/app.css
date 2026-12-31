@@ -1945,6 +1945,13 @@ kbd {
   padding-right: 4px;
   color: var(--ink-2);
   font-size: 0.875rem;
+  line-height: 1.2;
+}
+
+.rpe small {
+  display: block;
+  font-size: 0.8125rem;
+  white-space: nowrap;
 }
 
 .rpe button {
@@ -1958,6 +1965,11 @@ kbd {
   font-weight: 550;
 }
 
+/* A dashed ring for the target, so it can't be mistaken for the solid fill of a rating. */
+.rpe button.aim {
+  border: 1px dashed var(--ink-2);
+}
+
 .rpe button[aria-pressed="true"] {
   background: var(--ink);
   color: var(--bg);
@@ -1967,8 +1979,22 @@ kbd {
 .percent {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   color: var(--ink-2);
+}
+
+.percent label {
+  flex: 1;
+}
+
+.percent .btn {
+  color: var(--ink);
+}
+
+.percent .btn[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
 }
 
 .percent input {
@@ -2505,7 +2531,7 @@ html.minmax-blank body {
     padding-top: 8px;
   }
 
-  .dock .btn,
+  .dock-actions .btn,
   .dock .log-btn {
     min-height: 54px;
   }

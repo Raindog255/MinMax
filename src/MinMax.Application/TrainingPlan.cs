@@ -52,8 +52,11 @@ public static class SetPrefill
     public static int? Reps(SessionSetDto set, IReadOnlyList<SessionSetDto> lastTime) =>
         set.TargetReps ?? set.TargetRepsMin ?? Matching(set, lastTime)?.Reps ?? set.TargetRepsMax;
 
-    /// <summary>Keeps %1RM honest when the weight differs from the plan.</summary>
-    public static decimal? Percent1Rm(SessionSetDto set, decimal? weight) =>
+    /// <summary>
+    /// The planned %1RM, scaled when the weight differs from the plan. A suggestion only: RPE and %1RM are
+    /// never filled in, because a target saved untouched looks like something you measured.
+    /// </summary>
+    public static decimal? PlannedPercent1Rm(SessionSetDto set, decimal? weight) =>
         set.TargetPercent1Rm is decimal percent && set.TargetWeight is > 0 && weight is > 0
             ? decimal.Round(percent * weight.Value / set.TargetWeight.Value, 1)
             : set.TargetPercent1Rm;

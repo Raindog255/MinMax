@@ -3,7 +3,6 @@
 @inject ApiClient Api
 @inject UserSettings Settings
 @inject PwaInstallService Pwa
-@inject AuthSession Session
 @inject NavigationManager Nav
 
 <PageTitle>Train · MinMax</PageTitle>
@@ -174,8 +173,7 @@ else
             await Task.WhenAll(open, sessions, regimens);
 
             _open = await open;
-            // The household account's list includes everyone; only your own workouts decide what's next.
-            _sessions = (await sessions ?? []).Where(item => Session.UsingUserToken || item.CreatedByUserId is null).ToList();
+            _sessions = await sessions ?? [];
             var details = await Task.WhenAll((await regimens ?? [])
                 .Where(item => item.IsActive)
                 .Select(item => Api.GetRegimenAsync(item.Id)));

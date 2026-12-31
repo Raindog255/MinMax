@@ -168,7 +168,7 @@ else
     {
         if (await _confirm!.AskAsync(new ConfirmDialog.Request(
                 "Switch to the household account?",
-                $"This browser stops being signed in as {_me?.DisplayName}. To sign in as them again you need a new invite, which creates a new person.",
+                $"The workouts saved as {_me?.DisplayName} won't show in the household account, and this browser can't get back to them. A new invite creates a new person.",
                 "Switch account",
                 Cancel: "Stay signed in")))
         {

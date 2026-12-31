@@ -118,7 +118,13 @@ InviteEndpoints.Map(app);
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<WorkoutDbContext>();
-    await db.Database.MigrateAsync();
+    // The API tests run on an in-memory store, which has no migrations.
+    if (db.Database.IsRelational())
+    {
+        await db.Database.MigrateAsync();
+    }
 }
 
 app.Run();
+
+public partial class Program;

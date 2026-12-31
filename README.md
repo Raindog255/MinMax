@@ -87,7 +87,7 @@ Authorization: Bearer minmax-dev-key-change-me
 
 1. **Regimens** → name a new one → add a day → type an exercise name and press Enter → fill in sets, reps, weight and rest. It saves as you go.
 2. Open **Train** → start the day it suggests, or any other.
-3. Adjust weight, reps or RPE → **Log set** → the rest timer runs.
+3. Adjust weight and reps, tap an RPE if you want one → **Log set** → the rest timer runs. During the rest, the RPE row rates the set you just did.
 4. Refresh during the rest → the workout and the remaining rest are still there.
 5. Settings → When rest ends (both / vibrate / sound / silent) → **Test it**.
 6. **Finish workout** → History opens on the workout you just did.
@@ -102,39 +102,64 @@ Run API + Web on the home PC as usual. Both listen on **all interfaces** (`0.0.0
 .\scripts\show-home-urls.ps1
 ```
 
-2. First time on Windows, allow inbound TCP (elevated):
+2. For a phone on the same Wi‑Fi, allow inbound TCP the first time (elevated). The HTTPS route below doesn't need this.
 
 ```powershell
 .\scripts\allow-lan-firewall.ps1
 ```
 
+The rules cover networks Windows has set to **Private** or **Domain** only. On a network set to **Public** they have no effect, so the phone still can't connect. Check with `Get-NetConnectionProfile`. If it's your own home network, set that connection to Private in Windows Settings rather than opening the ports on Public networks.
+
 3. On the phone browser, open the **Web** URL (not the API):
 
 | Path | Example |
 | --- | --- |
+| Tailscale with HTTPS (recommended) | `https://<pc-name>.<tailnet>.ts.net:8443` |
 | Same Wi‑Fi (LAN) | `http://<pc-lan-ip>:5081` |
-| Tailscale | `http://<tailscale-ip>:5081` |
+| Tailscale without HTTPS | `http://<tailscale-ip>:5081`, only while HTTPS isn't set up |
 | Desktop | `http://127.0.0.1:5081` |
 
 API is on the same host at port **5080**. Opening the UI from a non-localhost host auto-points `Api:BaseUrl` at that host’s `:5080`.
 
-**Tailscale (recommended off-home):** install Tailscale on the PC and phone, `tailscale up`, then use the Tailscale IPv4 from `show-home-urls.ps1`. Free personal plan is enough — no cloud app host required.
-
 **Secure context / PWA:** Android Chrome treats `http://localhost` as secure; plain `http://192.168…` or `http://100.…` is **not** a secure context, so keeping the screen on, blanking when the phone lies flat, and installing are blocked there. Logging sets still works. **Settings → This device** shows what the browser allows.
 
-**HTTPS through Tailscale:** the UI and the API both need HTTPS, because an HTTPS page can't call an HTTP API. When the page is HTTPS, the UI calls `https://<same host>:5080`. With HTTPS certificates turned on for your tailnet:
+### HTTPS through Tailscale
+
+This is what lets the phone keep its screen on, blank when it lies flat, and install the app. It works at home and away, and the free personal plan is enough. **Not tried on a real tailnet yet.**
+
+Before you start:
+
+- Install Tailscale on the PC and the phone, and sign both in to the same tailnet (`tailscale up` on the PC).
+- In the Tailscale admin console, under **DNS**, turn on **MagicDNS** and **HTTPS Certificates**.
+- Certificates are listed in a public log, so the PC's full name (`<pc-name>.<tailnet>.ts.net`) becomes public. Rename the PC in Tailscale first if you'd rather not show its name. The log doesn't let anyone connect.
+
+With the API and web app running on the PC:
 
 ```powershell
-tailscale serve --bg --https=443 http://127.0.0.1:5081
+tailscale serve --bg --https=8443 http://127.0.0.1:5081
 tailscale serve --bg --https=5080 http://127.0.0.1:5080
+tailscale serve status
 ```
 
-Then open `https://<pc-name>.<tailnet>.ts.net` on the phone. This setup has not been tried on a real tailnet yet.
+Then open `https://<pc-name>.<tailnet>.ts.net:8443` on the phone. `tailscale serve status` shows the exact name.
+
+- **Why 8443:** IIS holds port 443 on the current home PC. On a PC without IIS, `--https=443` is fine and the address needs no port.
+- **Why 5080 as well:** an HTTPS page can't call an HTTP API, so the UI calls `https://<same host>:5080`. Keep that port. On Windows it can be served while the API itself listens on `0.0.0.0:5080` (checked with stand-in listeners, not with Tailscale).
+- **Use only the HTTPS address after this.** With 5080 served over HTTPS, `http://<tailscale-ip>:5081` should still load the page but not its data. That comes from reading Tailscale's source and hasn't been tested.
+- **No firewall rule is needed** for this route.
+- **Never use `tailscale funnel`.** It puts the app on the public internet, and the household key is part of the web app, so anyone could read and change everything. `tailscale serve` stays inside your tailnet.
+
+To turn it off:
+
+```powershell
+tailscale serve --https=8443 off
+tailscale serve --https=5080 off
+```
 
 ### Android Add to Home Screen
 
-1. Open the UI in **Android Chrome** via LAN, Tailscale, or `adb reverse` to localhost ([secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts) rules apply for install / Wake Lock).
-2. Prefer Tailscale or localhost reverse so `Api:BaseUrl` rewrite + PWA features both work; LAN HTTP is fine for basic runner testing.
+1. Open the UI in **Android Chrome** through the Tailscale HTTPS address, or `adb reverse` to localhost ([secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts) rules apply for install / Wake Lock).
+2. Plain HTTP over LAN or Tailscale is fine for basic runner testing, but Chrome won't install the app from it.
 3. Chrome menu → **Install app** / **Add to Home screen**. Train and Settings also show an **Install** button when `beforeinstallprompt` fires.
 4. Manifest: `wwwroot/manifest.webmanifest` (any + maskable 192/512 icons). Service worker: registered from `index.html`; published builds cache the Blazor shell via `service-worker.published.js`.
 
@@ -157,8 +182,9 @@ dotnet publish src/MinMax.Web -c Release -o artifacts/web
 - `POST /invites/redeem` is **public** — body `{ "code", "displayName" }` returns a one-time user `accessToken`
 - Subsequent API calls accept either the shared `Service:ApiKey` **or** a redeemed user bearer token
 - UI: **Invites** (create/list) and **Join** (`/join/{code}`)
-- Regimens/exercises stay household-shared; **sessions are scoped per redeemed user** (the API key still sees all in History, Progress and Heatmap, but resumes only its own workouts)
-- A joined person can go back to the shared key with **Settings → Switch to the household account**
+- Regimens/exercises stay household-shared; **each person sees only their own workouts**. The API enforces this for lists, progress, heatmap and single workouts by id (someone else's returns 404). The shared key gets only the workouts with no owner, which includes everything logged before people joined.
+- The shared key ships inside the web app, and a browser nobody has joined from uses it. So this keeps people's workouts apart, but it doesn't hide the household account's from someone who can open the app
+- A joined person can go back to the shared key with **Settings → Switch to the household account**. Their sign-in exists only in that browser, so after switching (or clearing its data) the app can't open the workouts saved under their name
 - WASM stores a redeemed token in `localStorage` (`minmax.userAccessToken`) and prefers it over `Api:Key`
 
 ### Muscle heatmap
@@ -167,6 +193,7 @@ dotnet publish src/MinMax.Web -c Release -o artifacts/web
 - Exercise designer maps `exercise_muscles` (one primary + up to 4 secondaries, activation 0–1)
 - `PUT /exercises/{id}/muscles` replaces mappings; create/update exercise also accept `muscles`
 - `GET /progress/muscle-heat?asOf=` — intensities from recent completed sets (volume × RPE × %1RM × activation, **48h** exponential fade, 14-day lookback, BW proxy 100 lbs)
+- A set logged without RPE counts as RPE 7.5, and one without %1RM isn't scaled. Targets from the plan are never used as if they were logged
 - Intensity is measured against the hardest single session any muscle had in the lookback, so the map cools down on rest days
 - **Progress → Heatmap**: front and back figures plus a ranked list; pick a muscle to see which exercises worked it
 - Legacy `exercises.muscle_group` string stays for charts/filters
@@ -188,7 +215,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `dotnet restore` / `build` / `t
 ## Phase 2 runner features
 
 - **Start** from Train, regimen overview “Start”, or `/workout?dayId=…`
-- **Log** weight / reps / RPE / %1RM per set, or skip it; fix or undo a logged set; change exercise order mid-workout
+- **Log** weight and reps per set, or skip it. RPE and %1RM are optional and start empty, with the plan's target shown beside them; one tap fills them in; fix or undo a logged set; change exercise order mid-workout
 - **Rest timer** uses prescription rest (else exercise default); ±15 s, skip, and it keeps time through a refresh
 - **Screen Wake Lock** via JS interop while a session is active
 - **Flat blank mode** (optional): near-black overlay when the phone lies flat (orientation). **Browsers cannot set backlight brightness** — blank mode is UI-only
@@ -211,7 +238,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `dotnet restore` / `build` / `t
 | Brightness API | **None** (blank overlay only) | **None** |
 | Add to Home Screen | Install app / A2HS | Share → Add to Home Screen (no Wake Lock) |
 
-For phone testing against a home PC, prefer **Tailscale** (or same-Wi‑Fi LAN) so the phone can hit both UI and API — see **Home phone access**. Local `dotnet run` is enough on desktop. Paid hosting is not required.
+For phone testing against a home PC, prefer **Tailscale** (or same-Wi‑Fi LAN) so the phone can hit both UI and API — see **Home phone access**. Screen-on, flat blanking and installing need the HTTPS route. Local `dotnet run` is enough on desktop. Paid hosting is not required.
 
 ## Solution layout
 
