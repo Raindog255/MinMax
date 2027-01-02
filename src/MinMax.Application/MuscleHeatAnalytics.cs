@@ -1,6 +1,9 @@
 namespace MinMax.Application;
 
-/// <summary>Derives muscle-region heat from completed sets (volume × RPE × %1RM × activation × 48h fade).</summary>
+/// <summary>
+/// Derives muscle-region heat from completed sets (volume × RPE × %1RM × activation × 48h fade).
+/// Time is converted to the same scale, so a plank, a bike ride and a squat can share one map.
+/// </summary>
 public static class MuscleHeatAnalytics
 {
     public const decimal BodyweightProxyLbs = 100m;
@@ -9,6 +12,16 @@ public static class MuscleHeatAnalytics
     public const double HeatFloor = 0.02d;
     public const decimal DefaultRpeFactor = 0.75m;
     public const decimal DefaultPercentFactor = 1.0m;
+
+    /// <summary>Time under tension that counts as one rep: a 40 s hold scores like a set of 10.</summary>
+    public const decimal HoldSecondsPerRep = 4m;
+
+    /// <summary>Cardio is counted lightly: this long at <see cref="ModerateCardioRpe"/> scores like one lifting set.</summary>
+    public const decimal CardioSecondsPerSet = 600m;
+    public const decimal ModerateCardioRpe = 6m;
+
+    /// <summary>The lifting set cardio is compared to: 10 bodyweight reps at the default effort.</summary>
+    public const decimal ReferenceSetStimulus = 10m * BodyweightProxyLbs * DefaultRpeFactor;
 
     public static decimal Clamp(decimal value, decimal min, decimal max) =>
         value < min ? min : value > max ? max : value;
@@ -45,8 +58,30 @@ public static class MuscleHeatAnalytics
         return Clamp(percent1Rm.Value / 100m, 0.4m, 1.15m);
     }
 
-    public static decimal SetStimulus(int? reps, decimal? weight, decimal? rpe, decimal? percent1Rm) =>
-        SetVolume(reps, weight) * RpeFactor(rpe) * Percent1RmFactor(percent1Rm);
+    public static decimal SetStimulus(
+        int? reps,
+        decimal? weight,
+        decimal? rpe,
+        decimal? percent1Rm,
+        int? durationSeconds = null,
+        bool cardio = false)
+    {
+        if (durationSeconds is not > 0)
+        {
+            return SetVolume(reps, weight) * RpeFactor(rpe) * Percent1RmFactor(percent1Rm);
+        }
+
+        return cardio
+            ? CardioStimulus(durationSeconds.Value, rpe)
+            : HoldVolume(durationSeconds.Value, weight) * RpeFactor(rpe) * Percent1RmFactor(percent1Rm);
+    }
+
+    public static decimal HoldVolume(int seconds, decimal? weight) =>
+        seconds / HoldSecondsPerRep * (weight is > 0 ? weight.Value : BodyweightProxyLbs);
+
+    /// <summary>Time × effort, the usual "session RPE" load. Unrated cardio counts as moderate.</summary>
+    public static decimal CardioStimulus(int seconds, decimal? rpe) =>
+        ReferenceSetStimulus * (seconds / CardioSecondsPerSet) * (Clamp(rpe ?? ModerateCardioRpe, 1m, 10m) / ModerateCardioRpe);
 
     public static double Decay(double ageHours, double halfLifeHours = HalfLifeHours)
     {

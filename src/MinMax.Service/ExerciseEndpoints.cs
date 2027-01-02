@@ -46,6 +46,11 @@ public static class ExerciseEndpoints
                 return Results.BadRequest(new { error = "Name is required." });
             }
 
+            if (request.Kind is not null && !ExerciseKinds.All.Contains(request.Kind))
+            {
+                return Results.BadRequest(new { error = "Kind must be strength, timed or cardio." });
+            }
+
             var muscleError = await ValidateMuscleInputsAsync(db, request.Muscles, cancellationToken);
             if (muscleError is not null)
             {
@@ -57,6 +62,7 @@ public static class ExerciseEndpoints
             {
                 Id = Guid.NewGuid(),
                 Name = request.Name.Trim(),
+                Kind = request.Kind ?? ExerciseKinds.Strength,
                 Notes = TrimOrNull(request.Notes),
                 DefaultRestSeconds = request.DefaultRestSeconds,
                 MuscleGroup = TrimOrNull(request.MuscleGroup),
@@ -86,6 +92,11 @@ public static class ExerciseEndpoints
                 return Results.BadRequest(new { error = "Name is required." });
             }
 
+            if (request.Kind is not null && !ExerciseKinds.All.Contains(request.Kind))
+            {
+                return Results.BadRequest(new { error = "Kind must be strength, timed or cardio." });
+            }
+
             var entity = await db.Exercises
                 .Include(item => item.ExerciseMuscles)
                     .ThenInclude(link => link.MuscleGroup)
@@ -105,6 +116,7 @@ public static class ExerciseEndpoints
             }
 
             entity.Name = request.Name.Trim();
+            entity.Kind = request.Kind ?? entity.Kind;
             entity.Notes = TrimOrNull(request.Notes);
             entity.DefaultRestSeconds = request.DefaultRestSeconds;
             entity.MuscleGroup = TrimOrNull(request.MuscleGroup);
@@ -314,7 +326,8 @@ public static class ExerciseEndpoints
                     link.Activation,
                     link.MuscleGroup?.BodyView,
                     link.MuscleGroup?.CoarseBucket))
-                .ToList());
+                .ToList(),
+            item.Kind);
 
     private static string? TrimOrNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

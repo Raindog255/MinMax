@@ -52,6 +52,14 @@ public static class SetPrefill
     public static int? Reps(SessionSetDto set, IReadOnlyList<SessionSetDto> lastTime) =>
         set.TargetReps ?? set.TargetRepsMin ?? Matching(set, lastTime)?.Reps ?? set.TargetRepsMax;
 
+    /// <summary>The planned time, like reps. Running the timer replaces it with the real one.</summary>
+    public static int? Seconds(SessionSetDto set, IReadOnlyList<SessionSetDto> lastTime) =>
+        set.TargetDurationSeconds ?? Matching(set, lastTime)?.DurationSeconds;
+
+    /// <summary>Shown as a hint only: distance is read off a machine or a watch, so a plan's number isn't a fair guess.</summary>
+    public static decimal? DistanceHint(SessionSetDto set, IReadOnlyList<SessionSetDto> lastTime) =>
+        set.TargetDistanceMeters ?? Matching(set, lastTime)?.DistanceMeters;
+
     /// <summary>
     /// The planned %1RM, scaled when the weight differs from the plan. A suggestion only: RPE and %1RM are
     /// never filled in, because a target saved untouched looks like something you measured.

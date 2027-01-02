@@ -6,7 +6,7 @@
     {
         <li>
             <span>@item.ExerciseName</span>
-            <b>@item.TargetSets × @Reps(item)</b>
+            <b>@Work(item)</b>
             <small>@Detail(item)</small>
             @if (!string.IsNullOrWhiteSpace(item.Notes))
             {
@@ -21,19 +21,29 @@
 
     [Parameter] public bool Full { get; set; }
 
-    private static string Reps(RegimenExerciseDto item) =>
-        PrescriptionText.Reps(item.TargetReps, item.TargetRepsMin, item.TargetRepsMax) is { Length: > 0 } reps ? reps : "open";
+    private string Work(RegimenExerciseDto item)
+    {
+        if (item.ExerciseKind == ExerciseKinds.Strength)
+        {
+            var reps = PrescriptionText.Reps(item.TargetReps, item.TargetRepsMin, item.TargetRepsMax);
+            return $"{item.TargetSets} × {(reps.Length > 0 ? reps : "open")}";
+        }
+
+        var distance = item.ExerciseKind == ExerciseKinds.Cardio ? item.TargetDistanceMeters : null;
+        var target = SetText.TimedTarget(item.TargetDurationSeconds, distance, Settings.DistanceUnit);
+        return item.TargetSets == 1 ? target : $"{item.TargetSets} × {target}";
+    }
 
     private string Detail(RegimenExerciseDto item)
     {
         var parts = new List<string>
         {
-            item.TargetWeight is > 0 ? $"{PrescriptionText.Number(item.TargetWeight)} {Settings.Unit}" : string.Empty
+            item.TargetWeight is > 0 && item.ExerciseKind != ExerciseKinds.Cardio ? $"{PrescriptionText.Number(item.TargetWeight)} {Settings.Unit}" : string.Empty
         };
         if (Full)
         {
             parts.Add(item.TargetRpe is null ? string.Empty : $"RPE {PrescriptionText.Number(item.TargetRpe)}");
-            parts.Add(item.TargetPercent1Rm is null ? string.Empty : $"{PrescriptionText.Number(item.TargetPercent1Rm)}% 1RM");
+            parts.Add(item.TargetPercent1Rm is null || item.ExerciseKind != ExerciseKinds.Strength ? string.Empty : $"{PrescriptionText.Number(item.TargetPercent1Rm)}% 1RM");
             parts.Add(item.RestSeconds is null ? string.Empty : $"rest {PrescriptionText.Rest(item.RestSeconds)}");
         }
         return string.Join(" · ", parts.Where(part => part.Length > 0));

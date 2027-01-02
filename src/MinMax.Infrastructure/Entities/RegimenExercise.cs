@@ -28,6 +28,10 @@ public sealed class RegimenExercise
 
     public decimal? TargetPercent1Rm { get; set; }
 
+    public int? TargetDurationSeconds { get; set; }
+
+    public decimal? TargetDistanceMeters { get; set; }
+
     public int? RestSeconds { get; set; }
 
     public string? Notes { get; set; }

@@ -1,19 +1,22 @@
 <div class="stepper" role="group" aria-label="@Label">
-    <button type="button" class="step" aria-label="@($"Take {Number(Step)} off {Label.ToLowerInvariant()}")" @onclick="() => NudgeAsync(-Step)">
-        <span aria-hidden="true">−@Number(Step)</span>
+    <button type="button" class="step" aria-label="@($"Take {StepText} off {Label.ToLowerInvariant()}")" @onclick="() => NudgeAsync(-Step)">
+        <span aria-hidden="true">−@StepText</span>
     </button>
     <label>
-        <span class="stepper-label">@Label</span>
-        <input type="text" inputmode="@(Whole ? "numeric" : "decimal")" autocomplete="off" data-select
-               placeholder="@Placeholder" @bind:get="Number(Value)" @bind:set="SetAsync" />
+        <span class="stepper-label">@(Note ?? Label)</span>
+        <input type="text" inputmode="@(Time ? "text" : Whole ? "numeric" : "decimal")" autocomplete="off" data-select aria-label="@Label"
+               placeholder="@Placeholder" @bind:get="Text" @bind:set="SetAsync" />
     </label>
-    <button type="button" class="step" aria-label="@($"Add {Number(Step)} to {Label.ToLowerInvariant()}")" @onclick="() => NudgeAsync(Step)">
-        <span aria-hidden="true">+@Number(Step)</span>
+    <button type="button" class="step" aria-label="@($"Add {StepText} to {Label.ToLowerInvariant()}")" @onclick="() => NudgeAsync(Step)">
+        <span aria-hidden="true">+@StepText</span>
     </button>
 </div>
 
 @code {
     [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>Shown in place of the label, for something worked out from the value.</summary>
+    [Parameter] public string? Note { get; set; }
 
     [Parameter] public decimal? Value { get; set; }
 
@@ -27,13 +30,29 @@
 
     [Parameter] public string? Placeholder { get; set; }
 
-    private static string Number(decimal? value) => PrescriptionText.Number(value);
+    /// <summary>Where the buttons count from while the field is empty.</summary>
+    [Parameter] public decimal? Hint { get; set; }
+
+    /// <summary>The value is seconds, shown and typed as "1:30".</summary>
+    [Parameter] public bool Time { get; set; }
+
+    /// <summary>With <see cref="Time"/>, a typed "30" means 30 minutes rather than 30 seconds.</summary>
+    [Parameter] public bool BareMinutes { get; set; }
+
+    private string Text => Time ? PrescriptionText.Duration((int?)Value) : PrescriptionText.Number(Value);
+
+    private string StepText => !Time ? PrescriptionText.Number(Step) : Step >= 60 ? $"{PrescriptionText.Number(Step / 60)}m" : $"{PrescriptionText.Number(Step)}s";
 
     private Task NudgeAsync(decimal delta) =>
-        ValueChanged.InvokeAsync(Math.Clamp((Value ?? 0) + delta, 0, Max));
+        ValueChanged.InvokeAsync(Math.Clamp((Value ?? Hint ?? 0) + delta, 0, Max));
 
     private Task SetAsync(string? text)
     {
+        if (Time)
+        {
+            return PrescriptionText.TryParseDuration(text, BareMinutes, out var seconds) ? ValueChanged.InvokeAsync(seconds) : Task.CompletedTask;
+        }
+
         if (!PrescriptionText.TryParseNumber(text, 0, Max, out var parsed))
         {
             return Task.CompletedTask;

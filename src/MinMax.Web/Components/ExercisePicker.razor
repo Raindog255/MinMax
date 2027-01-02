@@ -19,12 +19,12 @@
                     @if (option.Exercise is { } exercise)
                     {
                         <span>@exercise.Name</span>
-                        <small>@exercise.MuscleGroup</small>
+                        <small>@Detail(exercise)</small>
                     }
                     else
                     {
                         <span>Create “@_query.Trim()”</span>
-                        <small>New exercise</small>
+                        <small>@NewKindLabel(option.NewKind)</small>
                     }
                 </li>
             }
@@ -43,7 +43,7 @@
 
     [Parameter] public EventCallback<ExerciseDto> OnPick { get; set; }
 
-    [Parameter] public EventCallback<string> OnCreate { get; set; }
+    [Parameter] public EventCallback<(string Name, string Kind)> OnCreate { get; set; }
 
     private string _query = string.Empty;
     private bool _open;
@@ -68,12 +68,25 @@
 
             if (words.Length > 0 && !Exercises.Any(item => item.Name.Equals(_query.Trim(), StringComparison.OrdinalIgnoreCase)))
             {
-                matches.Add(new Option(null));
+                matches.AddRange(ExerciseKinds.All.Select(kind => new Option(null, kind)));
             }
 
             return matches;
         }
     }
+
+    private static string Detail(ExerciseDto exercise) => string.Join(" · ", new[]
+    {
+        exercise.MuscleGroup,
+        exercise.Kind switch { ExerciseKinds.Timed => "Timed", ExerciseKinds.Cardio => "Cardio", _ => null }
+    }.Where(part => !string.IsNullOrEmpty(part)));
+
+    private static string NewKindLabel(string? kind) => kind switch
+    {
+        ExerciseKinds.Timed => "Time: holds, carries",
+        ExerciseKinds.Cardio => "Cardio",
+        _ => "Weight and reps"
+    };
 
     private void Open() => _open = true;
 
@@ -122,9 +135,9 @@
         }
         else
         {
-            await OnCreate.InvokeAsync(name);
+            await OnCreate.InvokeAsync((name, option.NewKind!));
         }
     }
 
-    private sealed record Option(ExerciseDto? Exercise);
+    private sealed record Option(ExerciseDto? Exercise, string? NewKind = null);
 }

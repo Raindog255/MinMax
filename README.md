@@ -85,12 +85,13 @@ Authorization: Bearer minmax-dev-key-change-me
 
 ### Quick smoke (runner)
 
-1. **Regimens** → name a new one → add a day → type an exercise name and press Enter → fill in sets, reps, weight and rest. It saves as you go.
+1. **Regimens** → name a new one → add a day → type an exercise name and press Enter → fill in sets, reps, weight and rest. It saves as you go. For a new exercise, the list also offers it as timed or cardio, and those rows take a time (and distance) instead of reps.
 2. Open **Train** → start the day it suggests, or any other.
 3. Adjust weight and reps, tap an RPE if you want one → **Log set** → the rest timer runs. During the rest, the RPE row rates the set you just did.
 4. Refresh during the rest → the workout and the remaining rest are still there.
-5. Settings → When rest ends (both / vibrate / sound / silent) → **Test it**.
-6. **Finish workout** → History opens on the workout you just did.
+5. On a timed or cardio set: **Start** → the timer counts up, gives the cue at the target and keeps counting → **Done** → **Log set**. Refresh while it runs and it carries on.
+6. Settings → When a timer ends (both / vibrate / sound / silent) → **Test it**.
+7. **Finish workout** → History opens on the workout you just did.
 
 ### Home phone access (LAN / Tailscale — no paid hosting)
 
@@ -194,6 +195,8 @@ dotnet publish src/MinMax.Web -c Release -o artifacts/web
 - `PUT /exercises/{id}/muscles` replaces mappings; create/update exercise also accept `muscles`
 - `GET /progress/muscle-heat?asOf=` — intensities from recent completed sets (volume × RPE × %1RM × activation, **48h** exponential fade, 14-day lookback, BW proxy 100 lbs)
 - A set logged without RPE counts as RPE 7.5, and one without %1RM isn't scaled. Targets from the plan are never used as if they were logged
+- Timed sets count 4 seconds as one rep, so a 40-second hold scores like 10 reps at the same weight
+- Cardio counts lightly: 10 minutes at RPE 6 scores like one set of 10 bodyweight reps, scaled by time and RPE (6 if not rated). Distance and heart rate don't change the score
 - Intensity is measured against the hardest single session any muscle had in the lookback, so the map cools down on rest days
 - **Progress → Heatmap**: front and back figures plus a ranked list; pick a muscle to see which exercises worked it
 - Legacy `exercises.muscle_group` string stays for charts/filters
@@ -216,13 +219,15 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `dotnet restore` / `build` / `t
 
 - **Start** from Train, regimen overview “Start”, or `/workout?dayId=…`
 - **Log** weight and reps per set, or skip it. RPE and %1RM are optional and start empty, with the plan's target shown beside them; one tap fills them in; fix or undo a logged set; change exercise order mid-workout
+- **Exercise types**: weight and reps, time (planks, hangs, carries, with optional weight) or cardio. Cardio records time plus optional distance, RPE and average heart rate, and works out speed and pace. Distances are stored in meters, so switching between mi and km converts them
+- **Work timer** for timed and cardio sets: counts up, gives the cue at the target and runs until **Done**. It survives a refresh, and rest counts from when it stopped. You can also type the time in
 - **Rest timer** uses prescription rest (else exercise default); ±15 s, skip, and it keeps time through a refresh
 - **Screen Wake Lock** via JS interop while a session is active
 - **Flat blank mode** (optional): near-black overlay when the phone lies flat (orientation). **Browsers cannot set backlight brightness** — blank mode is UI-only
-- **Rest-end cues**: vibrate / sound / both / silent (Settings)
+- **Timer cues**, at the end of rest and when a set reaches its target time: vibrate / sound / both / silent (Settings)
 - **Resume** in-progress session after refresh (API + `localStorage`)
 - **History**: every session by month with volume and duration, expandable to each set; last time's sets shown next to today's
-- **Progress**: Chart.js charts for weekly volume and per-exercise weight/reps (`GET /progress`, exercise + date filters)
+- **Progress**: Chart.js charts for weekly volume and cardio minutes, and per exercise weight/reps, hold times, or cardio time, distance, speed and heart rate (`GET /progress`, exercise + date filters)
 - **Heatmap**: front/back body regions from `GET /progress/muscle-heat`
 - **PWA**: installable standalone shell on Android Chrome
 

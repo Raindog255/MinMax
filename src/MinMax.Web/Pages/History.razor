@@ -200,7 +200,7 @@ else
         }
     }
 
-    private static string Facts(SessionSummaryDto session)
+    private string Facts(SessionSummaryDto session)
     {
         var logged = session.CompletedSetCount - session.SkippedSetCount;
         var parts = new List<string>();
@@ -208,7 +208,7 @@ else
         {
             parts.Add(session.Status == "in_progress" ? "In progress" : "Stopped early");
         }
-        parts.Add(logged == session.SetCount ? $"{logged} sets" : $"{logged} of {session.SetCount} sets");
+        parts.Add(logged == session.SetCount ? $"{logged} {(logged == 1 ? "set" : "sets")}" : $"{logged} of {session.SetCount} sets");
         if (session.CompletedAt is { } end)
         {
             var span = end - session.StartedAt;
@@ -217,6 +217,14 @@ else
             {
                 parts.Add(span.TotalHours >= 1 ? $"{(int)span.TotalHours}h {span.Minutes}m" : $"{Math.Max(1, (int)span.TotalMinutes)} min");
             }
+        }
+        if (session.CardioSeconds > 0)
+        {
+            parts.Add($"{SetText.Minutes(session.CardioSeconds)} cardio");
+        }
+        if (session.CardioMeters > 0)
+        {
+            parts.Add(Distance.Text(session.CardioMeters, Settings.DistanceUnit));
         }
         return string.Join(" · ", parts);
     }
@@ -232,10 +240,15 @@ else
         }.OfType<string>());
     }
 
-    private static string Performed(SessionSetDto set)
+    private string Performed(SessionSetDto set)
     {
         var weight = set.Weight is > 0 ? $"{PrescriptionText.Number(set.Weight)} × " : string.Empty;
         var rpe = set.Rpe is null ? string.Empty : $" @ {PrescriptionText.Number(set.Rpe)}";
+        if (SetText.Timed(set, Settings.DistanceUnit, full: true) is { } timed)
+        {
+            return timed + rpe;
+        }
+
         return $"{weight}{set.Reps?.ToString() ?? "?"}{(weight.Length == 0 ? " reps" : null)}{rpe}";
     }
 }

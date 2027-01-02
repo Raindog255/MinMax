@@ -8,6 +8,7 @@ public static partial class PrescriptionText
 {
     public const int MaxReps = 999;
     public const int MaxRestSeconds = 3600;
+    public const int MaxDurationSeconds = 24 * 3600 - 1;
 
     public static string Number(decimal? value) =>
         value?.ToString("0.##", CultureInfo.InvariantCulture) ?? string.Empty;
@@ -109,6 +110,58 @@ public static partial class PrescriptionText
         return true;
     }
 
+    /// <summary>"0:45", "32:10" or "1:05:00".</summary>
+    public static string Duration(int? seconds) => seconds switch
+    {
+        null => string.Empty,
+        >= 3600 => $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}",
+        _ => $"{seconds / 60}:{seconds % 60:00}"
+    };
+
+    /// <summary>
+    /// Accepts "1:30", "1:05:00", "45s", "20m", "1h 30m", "1.5h" or blank. A bare number means seconds for a hold and
+    /// minutes for cardio, where "30" can only sensibly be half an hour.
+    /// </summary>
+    public static bool TryParseDuration(string? text, bool bareMinutes, out int? seconds)
+    {
+        seconds = null;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return true;
+        }
+
+        decimal total;
+        if (ClockPattern().Match(text) is { Success: true } clock)
+        {
+            total = Part(clock, "h") * 3600 + Part(clock, "m") * 60 + Part(clock, "s");
+        }
+        else if (BareNumberPattern().Match(text) is { Success: true } bare)
+        {
+            total = Part(bare, "n") * (bareMinutes ? 60 : 1);
+        }
+        else if (UnitsPattern().Match(text) is { Success: true } units && units.Value.Trim().Length > 0)
+        {
+            total = Part(units, "h") * 3600 + Part(units, "m") * 60 + Part(units, "s");
+        }
+        else
+        {
+            return false;
+        }
+
+        total = Math.Round(total);
+        if (total is < 1 or > MaxDurationSeconds)
+        {
+            return false;
+        }
+
+        seconds = (int)total;
+        return true;
+
+        static decimal Part(Match match, string name) => match.Groups[name].Success
+            ? decimal.Parse(match.Groups[name].Value.Replace(',', '.'), CultureInfo.InvariantCulture)
+            : 0m;
+    }
+
     /// <summary>Accepts either decimal separator, since phone keypads offer whichever matches their language.</summary>
     public static bool TryParseNumber(string? text, decimal min, decimal max, out decimal? value)
     {
@@ -132,6 +185,15 @@ public static partial class PrescriptionText
         value = decimal.Round(parsed, 2);
         return true;
     }
+
+    [GeneratedRegex(@"^\s*(?:(?<h>\d{1,2}):(?<m>[0-5]\d)|(?<m>\d{1,3})):(?<s>[0-5]\d)\s*$")]
+    private static partial Regex ClockPattern();
+
+    [GeneratedRegex(@"^\s*(?<n>\d{1,5}(?:[.,]\d+)?)\s*$")]
+    private static partial Regex BareNumberPattern();
+
+    [GeneratedRegex(@"^\s*(?:(?<h>\d{1,2}(?:[.,]\d+)?)\s*(?:h|hr|hrs|hours?))?\s*(?:(?<m>\d{1,4}(?:[.,]\d+)?)\s*(?:m|min|mins|minutes?))?\s*(?:(?<s>\d{1,5})\s*(?:s|sec|secs|seconds?))?\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex UnitsPattern();
 
     [GeneratedRegex(@"^\s*(?<lo>\d{1,4})\s*(?:(?<plus>\+)|(?:-|–|—|to)\s*(?<hi>\d{1,4}))?\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex RepsPattern();

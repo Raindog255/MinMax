@@ -6,6 +6,9 @@ public sealed class Exercise
 
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>One of <see cref="MinMax.Application.Contracts.ExerciseKinds"/>.</summary>
+    public string Kind { get; set; } = Application.Contracts.ExerciseKinds.Strength;
+
     public string? Notes { get; set; }
 
     public int? DefaultRestSeconds { get; set; }

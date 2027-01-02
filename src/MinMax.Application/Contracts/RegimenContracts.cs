@@ -40,7 +40,10 @@ public sealed record RegimenExerciseDto(
     decimal? TargetRpe,
     decimal? TargetPercent1Rm,
     int? RestSeconds,
-    string? Notes);
+    string? Notes,
+    string ExerciseKind = ExerciseKinds.Strength,
+    int? TargetDurationSeconds = null,
+    decimal? TargetDistanceMeters = null);
 
 public sealed record CreateRegimenRequest(
     string Name,
@@ -72,7 +75,9 @@ public sealed record CreateRegimenExerciseRequest(
     decimal? TargetRpe,
     decimal? TargetPercent1Rm,
     int? RestSeconds,
-    string? Notes);
+    string? Notes,
+    int? TargetDurationSeconds = null,
+    decimal? TargetDistanceMeters = null);
 
 public sealed record UpdateRegimenExerciseRequest(
     Guid ExerciseId,
@@ -84,6 +89,8 @@ public sealed record UpdateRegimenExerciseRequest(
     decimal? TargetRpe,
     decimal? TargetPercent1Rm,
     int? RestSeconds,
-    string? Notes);
+    string? Notes,
+    int? TargetDurationSeconds = null,
+    decimal? TargetDistanceMeters = null);
 
 public sealed record ReorderExercisesRequest(IReadOnlyList<Guid> ExerciseIds);

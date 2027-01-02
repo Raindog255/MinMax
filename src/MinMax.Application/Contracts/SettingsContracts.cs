@@ -19,9 +19,11 @@ public static class RestEndCueModes
 public sealed record AppSettingsDto(
     string WeightUnit,
     string RestEndCue,
-    bool FlatBlankModeEnabled);
+    bool FlatBlankModeEnabled,
+    string DistanceUnit = Preferences.DefaultDistanceUnit);
 
 public sealed record UpdateAppSettingsRequest(
     string? WeightUnit,
     string? RestEndCue,
-    bool? FlatBlankModeEnabled);
+    bool? FlatBlankModeEnabled,
+    string? DistanceUnit = null);

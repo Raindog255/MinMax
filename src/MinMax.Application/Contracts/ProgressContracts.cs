@@ -13,7 +13,8 @@ public sealed record SessionVolumePointDto(
     DateTimeOffset Date,
     string Label,
     decimal Volume,
-    int CompletedSets);
+    int CompletedSets,
+    int CardioSeconds = 0);
 
 public sealed record ExerciseTrendPointDto(
     Guid SessionId,
@@ -22,12 +23,18 @@ public sealed record ExerciseTrendPointDto(
     decimal? AvgWeight,
     int TotalReps,
     int CompletedSets,
-    decimal Volume);
+    decimal Volume,
+    int? LongestSeconds = null,
+    int TotalSeconds = 0,
+    decimal DistanceMeters = 0,
+    int SecondsWithDistance = 0,
+    int? AvgHeartRate = null);
 
 public sealed record ProgressExerciseOptionDto(
     Guid Id,
     string Name,
-    string? MuscleGroup);
+    string? MuscleGroup,
+    string Kind = ExerciseKinds.Strength);
 
 public sealed record MuscleHeatDto(
     DateTimeOffset AsOf,

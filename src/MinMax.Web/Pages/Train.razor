@@ -100,6 +100,10 @@ else
             <dl class="stat-row">
                 <div><dt>Workouts</dt><dd>@WeekSessions.Count()</dd></div>
                 <div><dt>Volume</dt><dd>@WeekSessions.Sum(item => item.Volume).ToString("N0") <small>@Settings.Unit</small></dd></div>
+                @if (WeekSessions.Sum(item => item.CardioSeconds) is > 0 and var cardio)
+                {
+                    <div><dt>Cardio</dt><dd>@SetText.Minutes(cardio)</dd></div>
+                }
             </dl>
             <a href="history">See history</a>
             @if (_canInstall)
@@ -244,7 +248,8 @@ else
 
         var last = _sessions.FirstOrDefault(item => item.RegimenDayId == day.Id && item.Status == "completed");
         var when = last is null ? "not done yet" : $"last done {Ago(last.StartedAt)}";
-        return $"{day.Exercises.Sum(item => item.TargetSets)} sets, {when}";
+        var sets = day.Exercises.Sum(item => item.TargetSets);
+        return $"{sets} {(sets == 1 ? "set" : "sets")}, {when}";
     }
 
     private static string Ago(DateTimeOffset when) => (DateTime.Today - when.ToLocalTime().Date).Days switch

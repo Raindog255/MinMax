@@ -102,7 +102,7 @@ public sealed class RunnerLogicTests
     private static SessionSummaryDto Session(RegimenDetailDto regimen, int day, int daysAgo) =>
         new(Guid.NewGuid(), regimen.Days[day].Id, null, regimen.Id, null, null, Now.AddDays(-daysAgo), null, "completed", 3, 3);
 
-    private static SessionSetDto Set(int index, decimal? target = null) =>
+    internal static SessionSetDto Set(int index, decimal? target = null) =>
         new(Guid.NewGuid(), Guid.Empty, Guid.Empty, "Lift", null, index, null, null, null, null, false, false, null,
             null, null, null, null, target, null, null, Now);
 }

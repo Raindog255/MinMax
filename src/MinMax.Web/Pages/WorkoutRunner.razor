@@ -27,7 +27,7 @@
 }
 else
 {
-    <main id="workout-runner" class="runner @(Resting ? "is-resting" : null)">
+    <main id="workout-runner" class="runner @(Resting ? "is-resting" : Working ? "is-working" : null)">
         <header class="runner-bar">
             <a class="icon-btn" href="" aria-label="Leave workout open and go to Train"><Icon Name="left" /></a>
             <button class="runner-title" type="button" @onclick="OpenPlanAsync">
@@ -58,7 +58,14 @@ else
                 <dl class="stat-row">
                     <div><dt>Time</dt><dd>@Elapsed</dd></div>
                     <div><dt>Sets</dt><dd>@Session.Sets.Count(item => item.Completed)</dd></div>
-                    <div><dt>Volume</dt><dd>@Volume.ToString("N0") <small>@Settings.Unit</small></dd></div>
+                    @if (Session.Sets.Where(item => item.Completed && KindOf(item) == ExerciseKinds.Cardio).Sum(item => item.DurationSeconds) is > 0 and int cardio)
+                    {
+                        <div><dt>Cardio</dt><dd>@SetText.Minutes(cardio)</dd></div>
+                    }
+                    @if (Volume > 0 || !Session.Sets.Any(item => item.DurationSeconds is not null))
+                    {
+                        <div><dt>Volume</dt><dd>@Volume.ToString("N0") <small>@Settings.Unit</small></dd></div>
+                    }
                 </dl>
                 <button class="btn" type="button" @onclick="OpenPlanAsync">Review or fix a set</button>
             </section>
@@ -94,11 +101,29 @@ else
                         <p>Next: set @Active.SetIndex of @ActiveGroup!.Sets.Count · @Target(Active)</p>
                     </div>
                 }
+                else if (Working)
+                {
+                    var goal = Active.TargetDurationSeconds;
+                    <div class="work-face @(_worked >= goal ? "past" : null)">
+                        <h2>@Active.ExerciseName</h2>
+                        <p>Set @Active.SetIndex of @ActiveGroup!.Sets.Count</p>
+                        <div class="rest-digits @(_worked >= 3600 ? "hours" : _worked >= 600 ? "long" : null)" role="timer" aria-label="@($"{PrescriptionText.Duration(_worked)} done")">@PrescriptionText.Duration(_worked)</div>
+                        @if (goal is > 0)
+                        {
+                            <div class="rest-bar" aria-hidden="true"><i style="width:@(Math.Min(100d, 100d * _worked / goal.Value).ToString("0.#", CultureInfo.InvariantCulture))%"></i></div>
+                            <p>@(_worked < goal ? $"of {PrescriptionText.Duration(goal)}" : _worked == goal ? $"{PrescriptionText.Duration(goal)} done" : $"+{PrescriptionText.Duration(_worked - goal)} past {PrescriptionText.Duration(goal)}")</p>
+                        }
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(Active.PrescriptionNotes))
+                    {
+                        <div class="up-next"><p>@Active.PrescriptionNotes</p></div>
+                    }
+                }
                 else
                 {
                     <div class="lift-head">
                         <h1>@Active.ExerciseName</h1>
-                        <p>@ActiveGroup!.Sets.Count × @Target(Active)</p>
+                        <p>@(ActiveGroup!.Sets.Count == 1 && KindOf(Active) != ExerciseKinds.Strength ? null : $"{ActiveGroup.Sets.Count} × ")@Target(Active)</p>
                         @if (!string.IsNullOrWhiteSpace(Active.PrescriptionNotes))
                         {
                             <p class="cue">@Active.PrescriptionNotes</p>
@@ -108,7 +133,14 @@ else
                             <p class="rest-over">Rest over · @PrescriptionText.Rest(_overrun) ago</p>
                         }
                     </div>
-                    <table class="ledger">
+                    @if (ActiveWork is { IsRunning: false })
+                    {
+                        <button class="logged-line" type="button" disabled="@Locked" @onclick="StartWorkAsync">
+                            <span>Timer stopped at <strong>@PrescriptionText.Duration(_worked)</strong></span>
+                            <span class="link">Start over</span>
+                        </button>
+                    }
+                    <table class="ledger @(ActiveGroup.Sets.Any(item => KindOf(item) == ExerciseKinds.Cardio) ? "wraps" : null)">
                         <thead>
                             <tr><th scope="col">Set</th><th scope="col">Last time</th><th scope="col">Today</th></tr>
                         </thead>
@@ -155,10 +187,28 @@ else
                 {
                     <p class="dock-title">Fixing set @_fixing.SetIndex</p>
                 }
-                <Stepper Label="@($"Weight, {Settings.Unit}")" Value="_log.Weight" ValueChanged="SetWeight"
-                         Step="SetPrefill.WeightStep(Settings.Unit, _log.Weight)" Placeholder="Body" />
-                <Stepper Label="Reps" Value="_log.Reps" ValueChanged="value => _log.Reps = (int?)value"
-                         Whole Max="PrescriptionText.MaxReps" Placeholder="0" />
+                @if (Measure != ExerciseKinds.Strength && !Working)
+                {
+                    <Stepper Label="Time" Value="_log.Seconds" ValueChanged="SetTime" Time
+                             BareMinutes="Measure == ExerciseKinds.Cardio" Step="Measure == ExerciseKinds.Cardio ? 60 : 5"
+                             Max="PrescriptionText.MaxDurationSeconds" Placeholder="0:00" />
+                }
+                @if (Measure == ExerciseKinds.Cardio)
+                {
+                    <Stepper Label="@($"Distance, {Settings.DistanceUnit}")" Note="@SpeedNote" Value="Distance.FromMeters(_log.Meters, Settings.DistanceUnit)"
+                             ValueChanged="value => _log.Meters = value is > 0 ? Distance.ToMeters(value, Settings.DistanceUnit) : null"
+                             Step="0.1m" Hint="DistanceHint" Placeholder="@(DistanceHint is null ? "–" : PrescriptionText.Number(DistanceHint))" />
+                }
+                else
+                {
+                    <Stepper Label="@($"Weight, {Settings.Unit}")" Value="_log.Weight" ValueChanged="SetWeight"
+                             Step="SetPrefill.WeightStep(Settings.Unit, _log.Weight)" Placeholder="Body" />
+                }
+                @if (Measure == ExerciseKinds.Strength)
+                {
+                    <Stepper Label="Reps" Value="_log.Reps" ValueChanged="value => _log.Reps = (int?)value"
+                             Whole Max="PrescriptionText.MaxReps" Placeholder="0" />
+                }
                 <div class="rpe" role="group" aria-label="@RpeLabel">
                     <span aria-hidden="true">
                         RPE
@@ -179,7 +229,7 @@ else
                                 @onclick="() => RateAsync(value)">@PrescriptionText.Number(value)</button>
                     }
                 </div>
-                @if (_showPercent || Active.TargetPercent1Rm is not null)
+                @if (Measure == ExerciseKinds.Strength && (_showPercent || Active.TargetPercent1Rm is not null))
                 {
                     <div class="percent">
                         <label for="log-percent">% of 1RM</label>
@@ -192,7 +242,33 @@ else
                                @bind:get="PrescriptionText.Number(_log.Percent1Rm)" @bind:set="SetPercent" />
                     </div>
                 }
-                @if (_fixing is null)
+                @if (Measure == ExerciseKinds.Cardio)
+                {
+                    <div class="percent">
+                        <label for="log-heart">Average heart rate, bpm</label>
+                        <input id="log-heart" type="text" inputmode="numeric" data-select autocomplete="off" placeholder="–"
+                               @bind:get="PrescriptionText.Number(_log.HeartRate)" @bind:set="SetHeartRate" />
+                    </div>
+                }
+                @if (Working)
+                {
+                    <button class="btn go log-btn" type="button" disabled="@Locked" @onclick="StopWorkAsync">Done</button>
+                }
+                else if (_fixing is null && Measure != ExerciseKinds.Strength)
+                {
+                    var timed = ActiveWork is not null;
+                    var ready = timed || _log.TimeEntered;
+                    <div class="dock-actions timed">
+                        <button class="btn" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: true)">Skip</button>
+                        <button class="btn log-btn @(ready ? null : Resting ? "early" : "go")" type="button" disabled="@Locked" @onclick="@(timed ? ResumeWorkAsync : StartWorkAsync)">
+                            @(timed ? "Resume" : "Start")
+                        </button>
+                        <button class="btn log-btn @(ready ? "go" : null)" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: false)">
+                            Log set @Active.SetIndex
+                        </button>
+                    </div>
+                }
+                else if (_fixing is null)
                 {
                     <div class="dock-actions">
                         <button class="btn" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: true)">Skip set</button>
@@ -247,7 +323,7 @@ else
                     : "The screen may turn off mid-workout. Keeping it on needs an HTTPS address, for example through Tailscale.")
         </p>
         <div class="menu-list">
-            <button type="button" @onclick="BlankAsync">Blank the screen <small>Black, with the rest timer. Tap to wake.</small></button>
+            <button type="button" @onclick="BlankAsync">Blank the screen <small>Black, with the running timer. Tap to wake.</small></button>
             <button type="button" @onclick="FullscreenAsync">Full screen</button>
             <button type="button" @onclick="TogglePercentAsync">@(_showPercent ? "Hide % of 1RM" : "Log % of 1RM")</button>
             <button type="button" @onclick="AskFinishAsync">Finish now</button>
@@ -265,7 +341,11 @@ else
             {
                 <span class="blank-digits">@PrescriptionText.Rest(_remaining)</span>
             }
-            else if (_rest is not null && Active is not null)
+            else if (Working)
+            {
+                <span class="blank-digits @(_worked >= 3600 ? "hours" : _worked >= 600 ? "long" : null) @(_worked >= Active!.TargetDurationSeconds ? "lit" : null)">@PrescriptionText.Duration(_worked)</span>
+            }
+            else if (_rest is { SkippedAt: null } && Active is not null)
             {
                 <span class="blank-digits lit">Go</span>
             }
@@ -276,7 +356,11 @@ else
 
 @code {
     private const string RestKey = "minmax.rest";
+    private const string WorkKey = "minmax.work";
     private static readonly decimal[] BaseRpe = [6m, 7m, 7.5m, 8m, 8.5m, 9m, 9.5m, 10m];
+
+    // Easy and steady cardio sits well below the efforts lifting uses.
+    private static readonly decimal[] CardioRpe = [3m, 4m, 5m, 6m, 7m, 8m, 9m, 10m];
 
     // After "Log set" the button's meaning changes to the next set, so ignore a double tap.
     private static readonly TimeSpan DoubleTapGuard = TimeSpan.FromMilliseconds(700);
@@ -294,6 +378,9 @@ else
     private int _remaining;
     private int _overrun;
     private bool _cueDue;
+    private WorkClock? _work;
+    private int _worked;
+    private bool _workCueDue;
     private bool _busy;
     private bool _guarded;
     private bool _showPercent;
@@ -313,6 +400,13 @@ else
 
     private static bool IsOpen(SessionSetDto set) => !set.Completed && !set.Skipped;
 
+    /// <summary>A logged set keeps the fields it was logged with, even if the exercise's type changed since.</summary>
+    private static string KindOf(SessionSetDto set) => !set.Completed || (set.DurationSeconds is null) == (set.ExerciseKind == ExerciseKinds.Strength)
+        ? set.ExerciseKind
+        : set.DurationSeconds is null ? ExerciseKinds.Strength
+        : set.DistanceMeters is null && set.HeartRate is null ? ExerciseKinds.Timed
+        : ExerciseKinds.Cardio;
+
     private static Guid KeyOf(SessionSetDto set) => set.RegimenExerciseId ?? set.ExerciseId;
 
     /// <summary>The set the log controls act on: one being fixed, else the next open one.</summary>
@@ -329,6 +423,14 @@ else
     private SessionSetDto? LastLogged => Session?.Sets.Where(item => item.Completed).MaxBy(item => item.LoggedAt);
 
     private bool Resting => _fixing is null && _remaining > 0;
+
+    /// <summary>The timer for the set in the dock, running or stopped. Null if that set hasn't been timed.</summary>
+    private WorkClock? ActiveWork => _fixing is null && _work is not null && _work.SetId == Active?.Id ? _work : null;
+
+    private bool Working => ActiveWork is { IsRunning: true };
+
+    /// <summary>What the dock asks for.</summary>
+    private string Measure => Active is { } set ? KindOf(set) : ExerciseKinds.Strength;
 
     private bool Locked => _busy || _guarded;
 
@@ -360,10 +462,16 @@ else
         : "RPE, how hard it felt. Optional.";
 
     private IEnumerable<decimal> RpeChoices =>
-        BaseRpe.Concat(new[] { Rating, RatedSet?.TargetRpe }.OfType<decimal>()).Distinct().Order();
+        (RatedSet is { } set && KindOf(set) == ExerciseKinds.Cardio ? CardioRpe : BaseRpe).Concat(new[] { Rating, RatedSet?.TargetRpe }.OfType<decimal>()).Distinct().Order();
 
     /// <summary>What the plan's percentage comes to at the weight on the dial. Offered, never logged by itself.</summary>
     private decimal? PlannedPercent => Active is { } set ? SetPrefill.PlannedPercent1Rm(set, _log.Weight) : null;
+
+    private decimal? DistanceHint => Active is { } set
+        ? Distance.FromMeters(SetPrefill.DistanceHint(set, _lastTime.GetValueOrDefault(set.ExerciseId) ?? []), Settings.DistanceUnit)
+        : null;
+
+    private string? SpeedNote => !Working && Distance.SpeedAndPace(_log.Meters, _log.Seconds, Settings.DistanceUnit) is { Length: > 0 } speed ? speed : null;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -390,6 +498,7 @@ else
             Session = session;
             await Device.PersistSessionIdAsync(session.Id);
             await RestoreRestAsync();
+            await RestoreWorkAsync();
             await PrepareAsync();
             await Device.SetWorkoutActiveAsync(true);
             _wakeLockOk = await Device.RequestWakeLockAsync();
@@ -429,15 +538,20 @@ else
     private void FillLog(SessionSetDto set)
     {
         var last = _lastTime.GetValueOrDefault(set.ExerciseId) ?? [];
+        _log.TimeEntered = false;
         if (set.Completed)
         {
+            (_log.Seconds, _log.Meters, _log.HeartRate) = (set.DurationSeconds, set.DistanceMeters, set.HeartRate);
             (_log.Weight, _log.Reps, _log.Rpe, _log.Percent1Rm) = (set.Weight, set.Reps, set.Rpe, set.Percent1Rm);
             return;
         }
 
-        // RPE and % of 1RM start empty: a plan's numbers saved untouched would look like real ones.
-        var weight = SetPrefill.Weight(set, Session!.Sets.Where(item => KeyOf(item) == KeyOf(set)), last);
-        (_log.Weight, _log.Reps, _log.Rpe, _log.Percent1Rm) = (weight, SetPrefill.Reps(set, last), null, null);
+        // RPE, % of 1RM and distance start empty: a plan's numbers saved untouched would look like real ones.
+        var weight = KindOf(set) == ExerciseKinds.Cardio ? null : SetPrefill.Weight(set, Session!.Sets.Where(item => KeyOf(item) == KeyOf(set)), last);
+        var reps = KindOf(set) == ExerciseKinds.Strength ? SetPrefill.Reps(set, last) : null;
+        (_log.Weight, _log.Reps, _log.Rpe, _log.Percent1Rm) = (weight, reps, null, null);
+        (_log.Seconds, _log.Meters, _log.HeartRate) = (
+            _work is { IsRunning: false } && _work.SetId == set.Id ? _worked : SetPrefill.Seconds(set, last), null, null);
     }
 
     private void SetWeight(decimal? weight)
@@ -458,6 +572,20 @@ else
         }
     }
 
+    private void SetTime(decimal? seconds)
+    {
+        _log.Seconds = (int?)seconds;
+        _log.TimeEntered = seconds > 0;
+    }
+
+    private void SetHeartRate(string? text)
+    {
+        if (PrescriptionText.TryParseNumber(text, 0, 999, out var value))
+        {
+            _log.HeartRate = (int?)value;
+        }
+    }
+
     private async Task RateAsync(decimal value)
     {
         if (JustLogged is not { } logged)
@@ -473,7 +601,8 @@ else
 
         decimal? rating = logged.Rpe == value ? null : value;
         if (await SendAsync(() => Api.UpdateSessionSetAsync(SessionId, logged.Id, new UpdateSessionSetRequest(
-                logged.Reps, logged.Weight, rating, logged.Percent1Rm, Completed: true, Skipped: false, logged.RestTakenSeconds))))
+                logged.Reps, logged.Weight, rating, logged.Percent1Rm, Completed: true, Skipped: false, logged.RestTakenSeconds,
+                logged.DurationSeconds, logged.DistanceMeters, logged.HeartRate))))
         {
             _announcement = rating is null
                 ? $"Set {logged.SetIndex} rating cleared."
@@ -488,22 +617,32 @@ else
             return;
         }
 
-        if (!skipped && _log.Reps is null or 0)
+        var timed = KindOf(set) != ExerciseKinds.Strength;
+        if (!skipped && (timed ? _log.Seconds : _log.Reps) is null or 0)
         {
-            _error = "Enter the reps you did, or skip the set.";
+            _error = timed ? "Enter how long it took, or skip the set." : "Enter the reps you did, or skip the set.";
+            return;
+        }
+
+        if (!skipped && timed && WorkLimits.Problem(_log.Seconds, _log.Meters, _log.HeartRate) is { } problem)
+        {
+            _error = problem;
             return;
         }
 
         var fixing = _fixing is not null;
         var now = DateTimeOffset.UtcNow;
         var saved = await SendAsync(() => Api.UpdateSessionSetAsync(SessionId, set.Id, new UpdateSessionSetRequest(
-            skipped ? null : _log.Reps,
+            skipped || timed ? null : _log.Reps,
             skipped ? null : _log.Weight,
             skipped ? null : _log.Rpe,
             skipped ? null : _log.Percent1Rm,
             Completed: !skipped,
             Skipped: skipped,
-            fixing ? set.RestTakenSeconds : _rest?.TakenSeconds(now))));
+            fixing ? set.RestTakenSeconds : _rest?.TakenSeconds(now),
+            skipped || !timed ? null : _log.Seconds,
+            skipped || !timed ? null : _log.Meters,
+            skipped || !timed ? null : _log.HeartRate)));
         if (!saved)
         {
             return;
@@ -520,9 +659,21 @@ else
         _focusKey = KeyOf(set);
         _announcement = skipped ? $"Set {set.SetIndex} skipped." : $"Set {set.SetIndex} logged.";
         var restSeconds = !skipped && NextOpen is not null ? set.PrescribedRestSeconds ?? 0 : 0;
-        await SetRestAsync(restSeconds > 0 ? RestClock.Start(SessionId, now, restSeconds) : null);
-        await PrepareAsync();
 
+        // Rest began when the timer stopped, not when the details were filled in.
+        var restFrom = _work is { StoppedAt: { } stopped } && _work.SetId == set.Id ? stopped : now;
+        await SetRestAsync(restSeconds > 0 ? RestClock.Start(SessionId, restFrom, restSeconds) : null);
+        if (_work?.SetId == set.Id)
+        {
+            await SetWorkAsync(null);
+        }
+
+        await PrepareAsync();
+        await GuardAsync();
+    }
+
+    private async Task GuardAsync()
+    {
         _guarded = true;
         StateHasChanged();
         await Task.Delay(DoubleTapGuard);
@@ -594,6 +745,11 @@ else
 
         _fixing = null;
         _focusKey = group.Key;
+        if (_work is { IsRunning: true } && _work.SetId != NextOpen?.Id)
+        {
+            await SetWorkAsync(_work.Stop(DateTimeOffset.UtcNow));
+        }
+
         await PrepareAsync();
     }
 
@@ -619,17 +775,26 @@ else
     {
         var now = DateTimeOffset.UtcNow;
         var (remaining, overrun) = _rest is null ? (0, 0) : (_rest.Remaining(now), _rest.OverrunSeconds(now));
-        if (remaining == _remaining && overrun == _overrun)
+        var worked = _work?.Elapsed(now) ?? 0;
+        if (remaining == _remaining && overrun == _overrun && worked == _worked)
         {
             return;
         }
 
         _remaining = remaining;
         _overrun = overrun;
+        _worked = worked;
         if (_cueDue && remaining == 0)
         {
             _cueDue = false;
             _announcement = "Rest over.";
+            await Device.RestEndCueAsync(Settings.Current.RestEndCue);
+        }
+
+        if (_workCueDue && worked >= WorkTarget)
+        {
+            _workCueDue = false;
+            _announcement = "Target time reached. Still counting.";
             await Device.RestEndCueAsync(Settings.Current.RestEndCue);
         }
 
@@ -663,6 +828,81 @@ else
     private Task AdjustRestAsync(int seconds) => SetRestAsync(_rest?.Adjust(seconds, DateTimeOffset.UtcNow));
 
     private Task SkipRestAsync() => SetRestAsync(_rest is null ? null : _rest with { SkippedAt = DateTimeOffset.UtcNow });
+
+    // --- Work timer ---
+
+    private int? WorkTarget => Session?.Sets.FirstOrDefault(item => item.Id == _work?.SetId)?.TargetDurationSeconds;
+
+    private async Task StartWorkAsync()
+    {
+        if (Active is not { } set || Locked)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (_rest is { SkippedAt: null })
+        {
+            await SetRestAsync(_rest with { SkippedAt = now });
+        }
+
+        _error = null;
+        await SetWorkAsync(WorkClock.Start(SessionId, set.Id, now));
+        _announcement = "Timer started.";
+        await GuardAsync();
+    }
+
+    private async Task StopWorkAsync()
+    {
+        if (ActiveWork is not { } work || Locked)
+        {
+            return;
+        }
+
+        await SetWorkAsync(work.Stop(DateTimeOffset.UtcNow));
+        _log.Seconds = _worked;
+        _announcement = $"Timer stopped at {PrescriptionText.Duration(_worked)}.";
+        await GuardAsync();
+    }
+
+    private async Task ResumeWorkAsync()
+    {
+        if (ActiveWork is { } work && !Locked)
+        {
+            await SetWorkAsync(work.Resume(DateTimeOffset.UtcNow));
+            await GuardAsync();
+        }
+    }
+
+    private async Task SetWorkAsync(WorkClock? work)
+    {
+        _work = work;
+        _worked = work?.Elapsed(DateTimeOffset.UtcNow) ?? 0;
+        _workCueDue = work is { IsRunning: true } && _worked < WorkTarget;
+        await Ui.StoreAsync(WorkKey, work is null ? null : JsonSerializer.Serialize(work));
+    }
+
+    private async Task RestoreWorkAsync()
+    {
+        WorkClock? work = null;
+        try
+        {
+            var stored = await Ui.LoadAsync(WorkKey);
+            work = string.IsNullOrEmpty(stored) ? null : JsonSerializer.Deserialize<WorkClock>(stored);
+        }
+        catch (JsonException)
+        {
+            // Unreadable, so start clean.
+        }
+
+        var set = Session!.Sets.FirstOrDefault(item => item.Id == work?.SetId && IsOpen(item) && KindOf(item) != ExerciseKinds.Strength);
+        if (set is not null)
+        {
+            _focusKey = KeyOf(set);
+        }
+
+        await SetWorkAsync(set is null ? null : work);
+    }
 
     // --- Menu, finishing ---
 
@@ -726,6 +966,7 @@ else
     {
         await Device.PersistSessionIdAsync(null);
         await SetRestAsync(null);
+        await SetWorkAsync(null);
         Nav.NavigateTo(path, replace: true);
     }
 
@@ -796,8 +1037,13 @@ else
 
     private string Performed(SessionSetDto set)
     {
-        var weight = set.Weight is > 0 ? PrescriptionText.Number(set.Weight) : "Body";
         var rpe = set.Rpe is null ? null : $" @ {PrescriptionText.Number(set.Rpe)}";
+        if (SetText.Timed(set, Settings.DistanceUnit) is { } timed)
+        {
+            return timed + rpe;
+        }
+
+        var weight = set.Weight is > 0 ? PrescriptionText.Number(set.Weight) : "Body";
         return $"{weight} × {set.Reps?.ToString() ?? "?"}{rpe}";
     }
 
@@ -817,12 +1063,19 @@ else
     {
         var reps = PrescriptionText.Reps(set.TargetReps, set.TargetRepsMin, set.TargetRepsMax);
         var parts = new List<string>();
+        var timed = set.ExerciseKind != ExerciseKinds.Strength;
+        var work = SetText.TimedTarget(set.TargetDurationSeconds, set.TargetDistanceMeters, Settings.DistanceUnit);
         if (brief)
         {
+            if (timed)
+            {
+                return set.TargetWeight is > 0 ? $"{PrescriptionText.Number(set.TargetWeight)} × {work}" : work;
+            }
+
             return $"{(set.TargetWeight is > 0 ? PrescriptionText.Number(set.TargetWeight) : "Body")} × {(reps.Length > 0 ? reps : "?")}";
         }
 
-        parts.Add(reps.Length > 0 ? $"{reps} reps" : "open reps");
+        parts.Add(timed ? work : reps.Length > 0 ? $"{reps} reps" : "open reps");
         if (set.TargetWeight is > 0)
         {
             parts.Add($"{PrescriptionText.Number(set.TargetWeight)} {Settings.Unit}");
@@ -849,5 +1102,14 @@ else
         public decimal? Rpe { get; set; }
 
         public decimal? Percent1Rm { get; set; }
+
+        public int? Seconds { get; set; }
+
+        /// <summary>Typed in, say from a treadmill's display, so logging is the next step rather than the timer.</summary>
+        public bool TimeEntered { get; set; }
+
+        public decimal? Meters { get; set; }
+
+        public int? HeartRate { get; set; }
     }
 }

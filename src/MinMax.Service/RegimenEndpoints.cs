@@ -211,6 +211,8 @@ public static class RegimenEndpoints
                     TargetWeight = item.TargetWeight,
                     TargetRpe = item.TargetRpe,
                     TargetPercent1Rm = item.TargetPercent1Rm,
+                    TargetDurationSeconds = item.TargetDurationSeconds,
+                    TargetDistanceMeters = item.TargetDistanceMeters,
                     RestSeconds = item.RestSeconds,
                     Notes = item.Notes
                 });
@@ -282,6 +284,11 @@ public static class RegimenEndpoints
                 return Results.BadRequest(new { error = "TargetSets must be at least 1." });
             }
 
+            if (WorkLimits.Problem(request.TargetDurationSeconds, request.TargetDistanceMeters) is { } problem)
+            {
+                return Results.BadRequest(new { error = problem });
+            }
+
             var entity = new RegimenExercise
             {
                 Id = Guid.NewGuid(),
@@ -295,6 +302,8 @@ public static class RegimenEndpoints
                 TargetWeight = request.TargetWeight,
                 TargetRpe = request.TargetRpe,
                 TargetPercent1Rm = request.TargetPercent1Rm,
+                TargetDurationSeconds = request.TargetDurationSeconds,
+                TargetDistanceMeters = request.TargetDistanceMeters,
                 RestSeconds = request.RestSeconds,
                 Notes = TrimOrNull(request.Notes)
             };
@@ -338,6 +347,11 @@ public static class RegimenEndpoints
                 return Results.BadRequest(new { error = "TargetSets must be at least 1." });
             }
 
+            if (WorkLimits.Problem(request.TargetDurationSeconds, request.TargetDistanceMeters) is { } problem)
+            {
+                return Results.BadRequest(new { error = problem });
+            }
+
             entity.ExerciseId = request.ExerciseId;
             entity.TargetSets = request.TargetSets;
             entity.TargetReps = request.TargetReps;
@@ -346,6 +360,8 @@ public static class RegimenEndpoints
             entity.TargetWeight = request.TargetWeight;
             entity.TargetRpe = request.TargetRpe;
             entity.TargetPercent1Rm = request.TargetPercent1Rm;
+            entity.TargetDurationSeconds = request.TargetDurationSeconds;
+            entity.TargetDistanceMeters = request.TargetDistanceMeters;
             entity.RestSeconds = request.RestSeconds;
             entity.Notes = TrimOrNull(request.Notes);
 
@@ -457,7 +473,10 @@ public static class RegimenEndpoints
                         exercise.TargetRpe,
                         exercise.TargetPercent1Rm,
                         exercise.RestSeconds,
-                        exercise.Notes))
+                        exercise.Notes,
+                        exercise.Exercise.Kind,
+                        exercise.TargetDurationSeconds,
+                        exercise.TargetDistanceMeters))
                     .ToList()))
             .ToList();
 

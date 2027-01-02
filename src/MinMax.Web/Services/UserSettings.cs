@@ -22,6 +22,8 @@ public sealed class UserSettings
 
     public string Unit => Current.WeightUnit;
 
+    public string DistanceUnit => Current.DistanceUnit;
+
     public async Task EnsureLoadedAsync()
     {
         if (!Loaded)
@@ -34,7 +36,8 @@ public sealed class UserSettings
         Set(await _api.UpdateSettingsAsync(new UpdateAppSettingsRequest(
             next.WeightUnit,
             next.RestEndCue,
-            next.FlatBlankModeEnabled)));
+            next.FlatBlankModeEnabled,
+            next.DistanceUnit)));
 
     private void Set(AppSettingsDto? value)
     {
