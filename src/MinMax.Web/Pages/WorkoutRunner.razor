@@ -32,7 +32,7 @@ else
             <a class="icon-btn" href="" aria-label="Leave workout open and go to Train"><Icon Name="left" /></a>
             <button class="runner-title" type="button" @onclick="OpenPlanAsync">
                 <strong>@(Session.RegimenDayName ?? "Workout")</strong>
-                <span>@DoneCount of @Session.Sets.Count sets <Icon Name="chevron" /></span>
+                <span>@(InWarmup ? "Warmup: " : null)@Part.Count(item => !RunOrder.IsOpen(item)) of @Part.Count @(Part.Count == 1 ? "set" : "sets") <Icon Name="chevron" /></span>
             </button>
             <button class="icon-btn" type="button" aria-label="Workout options" @onclick="OpenMenuAsync"><Icon Name="more" /></button>
         </header>
@@ -40,7 +40,7 @@ else
         <div class="set-track" aria-hidden="true">
             @foreach (var group in Groups)
             {
-                <span style="flex-grow:@group.Sets.Count">
+                <span class="@(group.Key.Warmup ? "warmup" : null)" style="flex-grow:@group.Sets.Count">
                     @foreach (var set in group.Sets)
                     {
                         <i class="@(set.Completed ? "done" : set.Skipped ? "skipped" : set.Id == Active?.Id ? "now" : null)"></i>
@@ -57,12 +57,12 @@ else
                 <h1>All sets done</h1>
                 <dl class="stat-row">
                     <div><dt>Time</dt><dd>@Elapsed</dd></div>
-                    <div><dt>Sets</dt><dd>@Session.Sets.Count(item => item.Completed)</dd></div>
-                    @if (Session.Sets.Where(item => item.Completed && KindOf(item) == ExerciseKinds.Cardio).Sum(item => item.DurationSeconds) is > 0 and int cardio)
+                    <div><dt>@(InWarmup ? "Warmup sets" : "Sets")</dt><dd>@Part.Count(item => item.Completed)</dd></div>
+                    @if (Part.Where(item => !item.IsWarmup && item.Completed && KindOf(item) == ExerciseKinds.Cardio).Sum(item => item.DurationSeconds) is > 0 and int cardio)
                     {
                         <div><dt>Cardio</dt><dd>@SetText.Minutes(cardio)</dd></div>
                     }
-                    @if (Volume > 0 || !Session.Sets.Any(item => item.DurationSeconds is not null))
+                    @if (Volume > 0 || !InWarmup && !Part.Any(item => item.DurationSeconds is not null))
                     {
                         <div><dt>Volume</dt><dd>@Volume.ToString("N0") <small>@Settings.Unit</small></dd></div>
                     }
@@ -142,7 +142,7 @@ else
                     }
                     <table class="ledger @(ActiveGroup.Sets.Any(item => KindOf(item) == ExerciseKinds.Cardio) ? "wraps" : null)">
                         <thead>
-                            <tr><th scope="col">Set</th><th scope="col">Last time</th><th scope="col">Today</th></tr>
+                            <tr><th scope="col">Set</th><th scope="col">@(Active.IsWarmup ? "Goal" : "Last time")</th><th scope="col">Today</th></tr>
                         </thead>
                         <tbody>
                             @foreach (var set in ActiveGroup.Sets)
@@ -150,7 +150,7 @@ else
                                 var now = set.Id == Active.Id;
                                 <tr class="@(now ? "now" : set.Completed || set.Skipped ? "done" : null)" aria-current="@(now ? "step" : null)">
                                     <th scope="row">@set.SetIndex</th>
-                                    <td>@LastTime(set)</td>
+                                    <td>@(set.IsWarmup ? Target(set, brief: true) : LastTime(set))</td>
                                     <td>
                                         @if (set.Completed || set.Skipped)
                                         {
@@ -165,7 +165,7 @@ else
                                         }
                                         else
                                         {
-                                            <span class="quiet">@Target(set, brief: true)</span>
+                                            <span class="quiet">@(set.IsWarmup ? "–" : Target(set, brief: true))</span>
                                         }
                                     </td>
                                 </tr>
@@ -179,137 +179,189 @@ else
                             <span class="link">Change order</span>
                         </button>
                     }
+                    @if (_fixing is null && Active.IsWarmup)
+                    {
+                        <button class="btn skip-warmup" type="button" disabled="@Locked" @onclick="SkipWarmupAsync">@(Part.All(RunOrder.IsOpen) ? "Skip warmup" : "Skip the rest of the warmup")</button>
+                    }
                 }
             </section>
 
-            <section class="dock" aria-label="@(_fixing is null ? "Log this set" : "Fix a logged set")">
-                @if (_fixing is not null)
-                {
-                    <p class="dock-title">Fixing set @_fixing.SetIndex</p>
-                }
-                @if (Measure != ExerciseKinds.Strength && !Working)
-                {
-                    <Stepper Label="Time" Value="_log.Seconds" ValueChanged="SetTime" Time
-                             BareMinutes="Measure == ExerciseKinds.Cardio" Step="Measure == ExerciseKinds.Cardio ? 60 : 5"
-                             Max="PrescriptionText.MaxDurationSeconds" Placeholder="0:00" />
-                }
-                @if (Measure == ExerciseKinds.Cardio)
-                {
-                    <Stepper Label="@($"Distance, {Settings.DistanceUnit}")" Note="@SpeedNote" Value="Distance.FromMeters(_log.Meters, Settings.DistanceUnit)"
-                             ValueChanged="value => _log.Meters = value is > 0 ? Distance.ToMeters(value, Settings.DistanceUnit) : null"
-                             Step="0.1m" Hint="DistanceHint" Placeholder="@(DistanceHint is null ? "–" : PrescriptionText.Number(DistanceHint))" />
-                }
-                else
-                {
-                    <Stepper Label="@($"Weight, {Settings.Unit}")" Value="_log.Weight" ValueChanged="SetWeight"
-                             Step="SetPrefill.WeightStep(Settings.Unit, _log.Weight)" Placeholder="Body" />
-                }
-                @if (Measure == ExerciseKinds.Strength)
-                {
-                    <Stepper Label="Reps" Value="_log.Reps" ValueChanged="value => _log.Reps = (int?)value"
-                             Whole Max="PrescriptionText.MaxReps" Placeholder="0" />
-                }
-                <div class="rpe" role="group" aria-label="@RpeLabel">
-                    <span aria-hidden="true">
-                        RPE
-                        @if (JustLogged is not null)
-                        {
-                            <small>set @JustLogged.SetIndex</small>
-                        }
-                        else if (Active.TargetRpe is not null)
-                        {
-                            <small>aim @PrescriptionText.Number(Active.TargetRpe)</small>
-                        }
-                    </span>
-                    @foreach (var value in RpeChoices)
+            @if (Active.IsWarmup)
+            {
+                var timed = Measure != ExerciseKinds.Strength;
+                var stopped = ActiveWork is { IsRunning: false };
+                <section class="dock" aria-label="@(_fixing is null ? "Check off this warmup set" : "Fix a warmup set")">
+                    @if (_fixing is not null)
                     {
-                        var aim = value == RatedSet?.TargetRpe;
-                        <button type="button" class="@(aim ? "aim" : null)" aria-pressed="@(value == Rating ? "true" : "false")"
-                                aria-label="@($"RPE {PrescriptionText.Number(value)}{(aim ? ", the target" : null)}")"
-                                @onclick="() => RateAsync(value)">@PrescriptionText.Number(value)</button>
+                        <p class="dock-title">Fixing set @_fixing.SetIndex</p>
+                        <div class="dock-actions @(_fixing.Skipped ? "three" : "two")">
+                            <button class="btn" type="button" @onclick="CancelFix">Cancel</button>
+                            <button class="btn" type="button" disabled="@_busy" @onclick="UndoSetAsync">Undo set</button>
+                            @if (_fixing.Skipped)
+                            {
+                                <button class="btn go" type="button" disabled="@_busy" @onclick="() => SaveAsync(skipped: false)">Check off</button>
+                            }
+                        </div>
                     }
-                </div>
-                @if (Measure == ExerciseKinds.Strength && (_showPercent || Active.TargetPercent1Rm is not null))
-                {
-                    <div class="percent">
-                        <label for="log-percent">% of 1RM</label>
-                        @if (PlannedPercent is { } planned)
+                    else if (Working)
+                    {
+                        <button class="btn go log-btn" type="button" disabled="@Locked" @onclick="FinishWarmupSetAsync">Done</button>
+                    }
+                    else
+                    {
+                        <div class="dock-actions @(timed ? "timed" : null)">
+                            <button class="btn" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: true)">@(timed ? "Skip" : "Skip set")</button>
+                            @if (timed)
+                            {
+                                <button class="btn log-btn @(stopped ? null : "go")" type="button" disabled="@Locked" @onclick="@(stopped ? ResumeWorkAsync : StartWorkAsync)">
+                                    @(stopped ? "Resume" : "Start")
+                                </button>
+                            }
+                            <button class="btn log-btn @(timed && !stopped ? null : "go")" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: false)">
+                                @(timed ? "Check off" : $"Check off set {Active.SetIndex}")
+                            </button>
+                        </div>
+                    }
+                </section>
+            }
+            else
+            {
+                <section class="dock" aria-label="@(_fixing is null ? "Log this set" : "Fix a logged set")">
+                    @if (_fixing is not null)
+                    {
+                        <p class="dock-title">Fixing set @_fixing.SetIndex</p>
+                    }
+                    @if (Measure != ExerciseKinds.Strength && !Working)
+                    {
+                        <Stepper Label="Time" Value="_log.Seconds" ValueChanged="SetTime" Time
+                                 BareMinutes="Measure == ExerciseKinds.Cardio" Step="Measure == ExerciseKinds.Cardio ? 60 : 5"
+                                 Max="PrescriptionText.MaxDurationSeconds" Placeholder="0:00" />
+                    }
+                    @if (Measure == ExerciseKinds.Cardio)
+                    {
+                        <Stepper Label="@($"Distance, {Settings.DistanceUnit}")" Note="@SpeedNote" Value="Distance.FromMeters(_log.Meters, Settings.DistanceUnit)"
+                                 ValueChanged="value => _log.Meters = value is > 0 ? Distance.ToMeters(value, Settings.DistanceUnit) : null"
+                                 Step="0.1m" Hint="DistanceHint" Placeholder="@(DistanceHint is null ? "–" : PrescriptionText.Number(DistanceHint))" />
+                    }
+                    else
+                    {
+                        <Stepper Label="@($"Weight, {Settings.Unit}")" Value="_log.Weight" ValueChanged="SetWeight"
+                                 Step="SetPrefill.WeightStep(Settings.Unit, _log.Weight)" Placeholder="Body" />
+                    }
+                    @if (Measure == ExerciseKinds.Strength)
+                    {
+                        <Stepper Label="Reps" Value="_log.Reps" ValueChanged="value => _log.Reps = (int?)value"
+                                 Whole Max="PrescriptionText.MaxReps" Placeholder="0" />
+                    }
+                    <div class="rpe" role="group" aria-label="@RpeLabel">
+                        <span aria-hidden="true">
+                            RPE
+                            @if (JustLogged is not null)
+                            {
+                                <small>set @JustLogged.SetIndex</small>
+                            }
+                            else if (Active.TargetRpe is not null)
+                            {
+                                <small>aim @PrescriptionText.Number(Active.TargetRpe)</small>
+                            }
+                        </span>
+                        @foreach (var value in RpeChoices)
                         {
-                            <button class="btn" type="button" aria-pressed="@(_log.Percent1Rm == planned ? "true" : "false")"
-                                    @onclick="() => _log.Percent1Rm = _log.Percent1Rm == planned ? null : planned">Use @PrescriptionText.Number(planned)</button>
+                            var aim = value == RatedSet?.TargetRpe;
+                            <button type="button" class="@(aim ? "aim" : null)" aria-pressed="@(value == Rating ? "true" : "false")"
+                                    aria-label="@($"RPE {PrescriptionText.Number(value)}{(aim ? ", the target" : null)}")"
+                                    @onclick="() => RateAsync(value)">@PrescriptionText.Number(value)</button>
                         }
-                        <input id="log-percent" type="text" inputmode="decimal" data-select autocomplete="off" placeholder="–"
-                               @bind:get="PrescriptionText.Number(_log.Percent1Rm)" @bind:set="SetPercent" />
                     </div>
-                }
-                @if (Measure == ExerciseKinds.Cardio)
-                {
-                    <div class="percent">
-                        <label for="log-heart">Average heart rate, bpm</label>
-                        <input id="log-heart" type="text" inputmode="numeric" data-select autocomplete="off" placeholder="–"
-                               @bind:get="PrescriptionText.Number(_log.HeartRate)" @bind:set="SetHeartRate" />
-                    </div>
-                }
-                @if (Working)
-                {
-                    <button class="btn go log-btn" type="button" disabled="@Locked" @onclick="StopWorkAsync">Done</button>
-                }
-                else if (_fixing is null && Measure != ExerciseKinds.Strength)
-                {
-                    var timed = ActiveWork is not null;
-                    var ready = timed || _log.TimeEntered;
-                    <div class="dock-actions timed">
-                        <button class="btn" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: true)">Skip</button>
-                        <button class="btn log-btn @(ready ? null : Resting ? "early" : "go")" type="button" disabled="@Locked" @onclick="@(timed ? ResumeWorkAsync : StartWorkAsync)">
-                            @(timed ? "Resume" : "Start")
-                        </button>
-                        <button class="btn log-btn @(ready ? "go" : null)" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: false)">
-                            Log set @Active.SetIndex
-                        </button>
-                    </div>
-                }
-                else if (_fixing is null)
-                {
-                    <div class="dock-actions">
-                        <button class="btn" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: true)">Skip set</button>
-                        <button class="btn log-btn @(Resting ? "early" : "go")" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: false)">
-                            Log set @Active.SetIndex
-                        </button>
-                    </div>
-                }
-                else
-                {
-                    <div class="dock-actions three">
-                        <button class="btn" type="button" @onclick="CancelFix">Cancel</button>
-                        <button class="btn" type="button" disabled="@_busy" @onclick="UndoSetAsync">Undo set</button>
-                        <button class="btn go" type="button" disabled="@_busy" @onclick="() => SaveAsync(skipped: false)">Save fix</button>
-                    </div>
-                }
-            </section>
+                    @if (Measure == ExerciseKinds.Strength && (_showPercent || Active.TargetPercent1Rm is not null))
+                    {
+                        <div class="percent">
+                            <label for="log-percent">% of 1RM</label>
+                            @if (PlannedPercent is { } planned)
+                            {
+                                <button class="btn" type="button" aria-pressed="@(_log.Percent1Rm == planned ? "true" : "false")"
+                                        @onclick="() => _log.Percent1Rm = _log.Percent1Rm == planned ? null : planned">Use @PrescriptionText.Number(planned)</button>
+                            }
+                            <input id="log-percent" type="text" inputmode="decimal" data-select autocomplete="off" placeholder="–"
+                                   @bind:get="PrescriptionText.Number(_log.Percent1Rm)" @bind:set="SetPercent" />
+                        </div>
+                    }
+                    @if (Measure == ExerciseKinds.Cardio)
+                    {
+                        <div class="percent">
+                            <label for="log-heart">Average heart rate, bpm</label>
+                            <input id="log-heart" type="text" inputmode="numeric" data-select autocomplete="off" placeholder="–"
+                                   @bind:get="PrescriptionText.Number(_log.HeartRate)" @bind:set="SetHeartRate" />
+                        </div>
+                    }
+                    @if (Working)
+                    {
+                        <button class="btn go log-btn" type="button" disabled="@Locked" @onclick="StopWorkAsync">Done</button>
+                    }
+                    else if (_fixing is null && Measure != ExerciseKinds.Strength)
+                    {
+                        var timed = ActiveWork is not null;
+                        var ready = timed || _log.TimeEntered;
+                        <div class="dock-actions timed">
+                            <button class="btn" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: true)">Skip</button>
+                            <button class="btn log-btn @(ready ? null : Resting ? "early" : "go")" type="button" disabled="@Locked" @onclick="@(timed ? ResumeWorkAsync : StartWorkAsync)">
+                                @(timed ? "Resume" : "Start")
+                            </button>
+                            <button class="btn log-btn @(ready ? "go" : null)" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: false)">
+                                Log set @Active.SetIndex
+                            </button>
+                        </div>
+                    }
+                    else if (_fixing is null)
+                    {
+                        <div class="dock-actions">
+                            <button class="btn" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: true)">Skip set</button>
+                            <button class="btn log-btn @(Resting ? "early" : "go")" type="button" disabled="@Locked" @onclick="() => SaveAsync(skipped: false)">
+                                Log set @Active.SetIndex
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="dock-actions three">
+                            <button class="btn" type="button" @onclick="CancelFix">Cancel</button>
+                            <button class="btn" type="button" disabled="@_busy" @onclick="UndoSetAsync">Undo set</button>
+                            <button class="btn go" type="button" disabled="@_busy" @onclick="() => SaveAsync(skipped: false)">Save fix</button>
+                        </div>
+                    }
+                </section>
+            }
         }
 
         <p class="sr-only" role="status">@_announcement</p>
     </main>
 
     <dialog id="runner-plan" class="sheet" aria-labelledby="runner-plan-title">
-        <h2 id="runner-plan-title">Today's exercises</h2>
+        <h2 id="runner-plan-title">Today's workout</h2>
         <p>Pick one to do next if the equipment you need is taken.</p>
-        <ul class="plan-list">
-            @foreach (var group in Groups)
+        @foreach (var section in Groups.GroupBy(group => group.Key.Warmup))
+        {
+            @if (Session.Sets[0].IsWarmup)
             {
-                var done = group.Sets.Count(item => item.Completed || item.Skipped);
-                <li>
-                    <button type="button" class="@(group.Key == ActiveGroup?.Key ? "now" : null)" @onclick="() => FocusGroupAsync(group)">
-                        <strong>@group.Name</strong>
-                        <span>@done of @group.Sets.Count sets</span>
-                        @if (done == group.Sets.Count)
-                        {
-                            <Icon Name="check" />
-                        }
-                    </button>
-                </li>
+                <h3 class="day-part">@(section.Key ? "Warmup" : "Exercises")</h3>
             }
-        </ul>
+            <ul class="plan-list">
+                @foreach (var group in section)
+                {
+                    var done = group.Sets.Count(item => !RunOrder.IsOpen(item));
+                    <li>
+                        <button type="button" class="@(group.Key == ActiveGroup?.Key ? "now" : null)" @onclick="() => FocusGroupAsync(group)">
+                            <strong>@group.Name</strong>
+                            <span>@done of @group.Sets.Count sets</span>
+                            @if (done == group.Sets.Count)
+                            {
+                                <Icon Name="check" />
+                            }
+                        </button>
+                    </li>
+                }
+            </ul>
+        }
         <button class="btn" type="button" @onclick='() => Ui.CloseDialogAsync("runner-plan")'>Close</button>
     </dialog>
 
@@ -373,7 +425,7 @@ else
     private SessionDetailDto? Session;
     private ConfirmDialog? _confirm;
     private SessionSetDto? _fixing;
-    private Guid? _focusKey;
+    private (bool Warmup, Guid Id)? _focusKey;
     private RestClock? _rest;
     private int _remaining;
     private int _overrun;
@@ -394,33 +446,34 @@ else
     private List<ExerciseGroup> Groups => Session is null
         ? []
         : Session.Sets
-            .GroupBy(item => item.RegimenExerciseId ?? item.ExerciseId)
+            .GroupBy(RunOrder.KeyOf)
             .Select(group => new ExerciseGroup(group.Key, group.First().ExerciseName, group.OrderBy(item => item.SetIndex).ToList()))
             .ToList();
 
-    private static bool IsOpen(SessionSetDto set) => !set.Completed && !set.Skipped;
-
-    /// <summary>A logged set keeps the fields it was logged with, even if the exercise's type changed since.</summary>
-    private static string KindOf(SessionSetDto set) => !set.Completed || (set.DurationSeconds is null) == (set.ExerciseKind == ExerciseKinds.Strength)
+    /// <summary>
+    /// A logged set keeps the fields it was logged with, even if the exercise's type changed since. A warmup set can be
+    /// checked off with no fields at all, so those say nothing about its type.
+    /// </summary>
+    private static string KindOf(SessionSetDto set) => set.IsWarmup || !set.Completed || (set.DurationSeconds is null) == (set.ExerciseKind == ExerciseKinds.Strength)
         ? set.ExerciseKind
         : set.DurationSeconds is null ? ExerciseKinds.Strength
         : set.DistanceMeters is null && set.HeartRate is null ? ExerciseKinds.Timed
         : ExerciseKinds.Cardio;
 
-    private static Guid KeyOf(SessionSetDto set) => set.RegimenExerciseId ?? set.ExerciseId;
-
     /// <summary>The set the log controls act on: one being fixed, else the next open one.</summary>
     private SessionSetDto? Active => _fixing ?? NextOpen;
 
-    private SessionSetDto? NextOpen =>
-        Session?.Sets.FirstOrDefault(item => KeyOf(item) == _focusKey && IsOpen(item))
-        ?? Session?.Sets.FirstOrDefault(IsOpen);
+    private SessionSetDto? NextOpen => Session is null ? null : RunOrder.Next(Session.Sets, _focusKey);
 
-    private ExerciseGroup? ActiveGroup => Active is { } set ? Groups.First(group => group.Key == KeyOf(set)) : null;
+    private ExerciseGroup? ActiveGroup => Active is { } set ? Groups.First(group => group.Key == RunOrder.KeyOf(set)) : null;
 
-    private ExerciseGroup? NextGroup => Groups.FirstOrDefault(group => group.Key != ActiveGroup?.Key && group.Sets.Any(IsOpen));
+    private ExerciseGroup? NextGroup =>
+        ActiveGroup is { } active && RunOrder.Next(Session!.Sets.Where(item => RunOrder.KeyOf(item) != active.Key).ToList(), active.Key) is { } set
+            ? Groups.First(group => group.Key == RunOrder.KeyOf(set))
+            : null;
 
-    private SessionSetDto? LastLogged => Session?.Sets.Where(item => item.Completed).MaxBy(item => item.LoggedAt);
+    /// <summary>The last set that counts, so the one a rest follows. Warmup sets have no rest and no rating.</summary>
+    private SessionSetDto? LastLogged => Session?.Sets.Where(item => item.Completed && !item.IsWarmup).MaxBy(item => item.LoggedAt);
 
     private bool Resting => _fixing is null && _remaining > 0;
 
@@ -434,7 +487,11 @@ else
 
     private bool Locked => _busy || _guarded;
 
-    private int DoneCount => Session!.Sets.Count(item => !IsOpen(item));
+    /// <summary>In the warmup, or finished on a day that has nothing else.</summary>
+    private bool InWarmup => Active?.IsWarmup ?? Session!.Sets is [_, ..] sets && sets.All(item => item.IsWarmup);
+
+    /// <summary>The sets being counted: the warmup while you're in it, otherwise only the exercises.</summary>
+    private List<SessionSetDto> Part => Session!.Sets.Where(item => item.IsWarmup == InWarmup).ToList();
 
     private decimal Volume => Session!.Sets.Where(item => item.Completed).Sum(item => ProgressAnalytics.SetVolume(item.Reps, item.Weight));
 
@@ -519,7 +576,7 @@ else
             return;
         }
 
-        if (!_lastTime.ContainsKey(set.ExerciseId))
+        if (!set.IsWarmup && !_lastTime.ContainsKey(set.ExerciseId))
         {
             try
             {
@@ -547,7 +604,7 @@ else
         }
 
         // RPE, % of 1RM and distance start empty: a plan's numbers saved untouched would look like real ones.
-        var weight = KindOf(set) == ExerciseKinds.Cardio ? null : SetPrefill.Weight(set, Session!.Sets.Where(item => KeyOf(item) == KeyOf(set)), last);
+        var weight = KindOf(set) == ExerciseKinds.Cardio ? null : SetPrefill.Weight(set, Session!.Sets.Where(item => RunOrder.KeyOf(item) == RunOrder.KeyOf(set)), last);
         var reps = KindOf(set) == ExerciseKinds.Strength ? SetPrefill.Reps(set, last) : null;
         (_log.Weight, _log.Reps, _log.Rpe, _log.Percent1Rm) = (weight, reps, null, null);
         (_log.Seconds, _log.Meters, _log.HeartRate) = (
@@ -618,7 +675,13 @@ else
         }
 
         var timed = KindOf(set) != ExerciseKinds.Strength;
-        if (!skipped && (timed ? _log.Seconds : _log.Reps) is null or 0)
+        if (set.IsWarmup)
+        {
+            // Checked off as done. Only the timer adds a number.
+            _log.Clear();
+            _log.Seconds = ActiveWork is { IsRunning: false } && _worked > 0 ? _worked : null;
+        }
+        else if (!skipped && (timed ? _log.Seconds : _log.Reps) is null or 0)
         {
             _error = timed ? "Enter how long it took, or skip the set." : "Enter the reps you did, or skip the set.";
             return;
@@ -639,7 +702,7 @@ else
             skipped ? null : _log.Percent1Rm,
             Completed: !skipped,
             Skipped: skipped,
-            fixing ? set.RestTakenSeconds : _rest?.TakenSeconds(now),
+            fixing ? set.RestTakenSeconds : set.IsWarmup ? null : _rest?.TakenSeconds(now),
             skipped || !timed ? null : _log.Seconds,
             skipped || !timed ? null : _log.Meters,
             skipped || !timed ? null : _log.HeartRate)));
@@ -656,9 +719,9 @@ else
             return;
         }
 
-        _focusKey = KeyOf(set);
-        _announcement = skipped ? $"Set {set.SetIndex} skipped." : $"Set {set.SetIndex} logged.";
-        var restSeconds = !skipped && NextOpen is not null ? set.PrescribedRestSeconds ?? 0 : 0;
+        _focusKey = RunOrder.KeyOf(set);
+        _announcement = $"Set {set.SetIndex} {(skipped ? "skipped" : set.IsWarmup ? "done" : "logged")}.";
+        var restSeconds = !skipped && NextOpen is { IsWarmup: false } ? set.PrescribedRestSeconds ?? 0 : 0;
 
         // Rest began when the timer stopped, not when the details were filled in.
         var restFrom = _work is { StoppedAt: { } stopped } && _work.SetId == set.Id ? stopped : now;
@@ -668,6 +731,32 @@ else
             await SetWorkAsync(null);
         }
 
+        await PrepareAsync();
+        await GuardAsync();
+    }
+
+    /// <summary>One tap ends the timer and the set. If saving fails, the stopped time stays, ready to check off again.</summary>
+    private async Task FinishWarmupSetAsync()
+    {
+        if (ActiveWork is not { } work || Locked)
+        {
+            return;
+        }
+
+        await SetWorkAsync(work.Stop(DateTimeOffset.UtcNow));
+        await SaveAsync(skipped: false);
+    }
+
+    private async Task SkipWarmupAsync()
+    {
+        if (Locked || !await SendAsync(() => Api.SkipWarmupAsync(SessionId)))
+        {
+            return;
+        }
+
+        _focusKey = null;
+        _announcement = "Warmup skipped.";
+        await SetWorkAsync(null);
         await PrepareAsync();
         await GuardAsync();
     }
@@ -691,7 +780,7 @@ else
                 null, null, null, null, Completed: false, Skipped: false, null))))
         {
             _fixing = null;
-            _focusKey = KeyOf(set);
+            _focusKey = RunOrder.KeyOf(set);
             _announcement = $"Set {set.SetIndex} is open again.";
             await SetRestAsync(null);
             await PrepareAsync();
@@ -737,7 +826,7 @@ else
     private async Task FocusGroupAsync(ExerciseGroup group)
     {
         await Ui.CloseDialogAsync("runner-plan");
-        if (group.Sets.FirstOrDefault(IsOpen) is null)
+        if (group.Sets.FirstOrDefault(RunOrder.IsOpen) is null)
         {
             await BeginFixAsync(group.Sets[^1]);
             return;
@@ -895,10 +984,10 @@ else
             // Unreadable, so start clean.
         }
 
-        var set = Session!.Sets.FirstOrDefault(item => item.Id == work?.SetId && IsOpen(item) && KindOf(item) != ExerciseKinds.Strength);
+        var set = Session!.Sets.FirstOrDefault(item => item.Id == work?.SetId && RunOrder.IsOpen(item) && KindOf(item) != ExerciseKinds.Strength);
         if (set is not null)
         {
-            _focusKey = KeyOf(set);
+            _focusKey = RunOrder.KeyOf(set);
         }
 
         await SetWorkAsync(set is null ? null : work);
@@ -919,7 +1008,9 @@ else
     private async Task AskFinishAsync()
     {
         await Ui.CloseDialogAsync("runner-menu");
-        var open = Session!.Sets.Count(IsOpen);
+        var sets = Session!.Sets.Where(RunOrder.IsOpen).ToList();
+        var warmup = sets.All(item => item.IsWarmup);
+        var open = warmup ? sets.Count : sets.Count(item => !item.IsWarmup);
         if (open == 0)
         {
             await CompleteAsync();
@@ -928,7 +1019,7 @@ else
 
         if (await _confirm!.AskAsync(new ConfirmDialog.Request(
                 "Finish now?",
-                $"{open} {(open == 1 ? "set isn't" : "sets aren't")} logged. The sets you logged are kept.",
+                $"{open} {(warmup ? "warmup " : null)}{(open == 1 ? "set isn't" : "sets aren't")} {(warmup ? "done" : "logged")}. The sets you {(warmup ? "did" : "logged")} are kept.",
                 "Finish workout",
                 Danger: false,
                 Cancel: "Keep going")))
@@ -1043,6 +1134,11 @@ else
             return timed + rpe;
         }
 
+        if (set.IsWarmup)
+        {
+            return "Done";
+        }
+
         var weight = set.Weight is > 0 ? PrescriptionText.Number(set.Weight) : "Body";
         return $"{weight} × {set.Reps?.ToString() ?? "?"}{rpe}";
     }
@@ -1072,6 +1168,11 @@ else
                 return set.TargetWeight is > 0 ? $"{PrescriptionText.Number(set.TargetWeight)} × {work}" : work;
             }
 
+            if (set.IsWarmup)
+            {
+                return reps.Length > 0 ? $"{reps} reps" : "open";
+            }
+
             return $"{(set.TargetWeight is > 0 ? PrescriptionText.Number(set.TargetWeight) : "Body")} × {(reps.Length > 0 ? reps : "?")}";
         }
 
@@ -1091,7 +1192,7 @@ else
         return string.Join(" · ", parts);
     }
 
-    private sealed record ExerciseGroup(Guid Key, string Name, List<SessionSetDto> Sets);
+    private sealed record ExerciseGroup((bool Warmup, Guid Id) Key, string Name, List<SessionSetDto> Sets);
 
     private sealed class LogForm
     {
@@ -1111,5 +1212,11 @@ else
         public decimal? Meters { get; set; }
 
         public int? HeartRate { get; set; }
+
+        public void Clear()
+        {
+            (Weight, Reps, Rpe, Percent1Rm) = (null, null, null, null);
+            (Seconds, Meters, HeartRate, TimeEntered) = (null, null, null, false);
+        }
     }
 }

@@ -27,11 +27,11 @@ else
         <div>
             @if (_open is not null)
             {
-                var done = _open.Sets.Count(item => item.Completed || item.Skipped);
+                var sets = _open.Sets.Where(item => !item.IsWarmup).ToList();
                 <section class="lead-card" aria-labelledby="lead-title">
                     <p class="lead-kicker">In progress since @_open.StartedAt.ToLocalTime().ToString("h:mm tt")</p>
                     <h2 id="lead-title">@(_open.RegimenDayName ?? "Workout")</h2>
-                    <p>@done of @_open.Sets.Count sets done</p>
+                    <p>@(sets.Count == 0 ? "Warmup only" : $"{sets.Count(item => !RunOrder.IsOpen(item))} of {sets.Count} sets done")</p>
                     <div class="lead-actions">
                         <a class="btn go big" href="@($"workout/{_open.Id}")">Resume workout</a>
                         <button class="btn" type="button" @onclick="AskDiscardAsync">Discard</button>
@@ -248,8 +248,8 @@ else
 
         var last = _sessions.FirstOrDefault(item => item.RegimenDayId == day.Id && item.Status == "completed");
         var when = last is null ? "not done yet" : $"last done {Ago(last.StartedAt)}";
-        var sets = day.Exercises.Sum(item => item.TargetSets);
-        return $"{sets} {(sets == 1 ? "set" : "sets")}, {when}";
+        var sets = day.Exercises.Where(item => !item.IsWarmup).Sum(item => item.TargetSets);
+        return $"{(sets == 0 ? "Warmup only" : sets == 1 ? "1 set" : $"{sets} sets")}, {when}";
     }
 
     private static string Ago(DateTimeOffset when) => (DateTime.Today - when.ToLocalTime().Date).Days switch

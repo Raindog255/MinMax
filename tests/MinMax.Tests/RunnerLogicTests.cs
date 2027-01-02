@@ -40,6 +40,42 @@ public sealed class RunnerLogicTests
     }
 
     [Fact]
+    public void The_warmup_runs_first_and_never_cuts_in_between_exercises()
+    {
+        var (circles, stretch, squat, press) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        SessionSetDto[] sets = [Set(circles, warmup: true), Set(stretch, warmup: true), Set(squat), Set(squat), Set(press)];
+
+        Assert.Same(sets[0], RunOrder.Next(sets, null));
+        Assert.Same(sets[1], RunOrder.Next(sets, (true, stretch)));
+        Assert.Same(sets[2], RunOrder.Next(sets, (false, squat)));
+
+        // Picked squats with the warmup still open: squats, then press, and only then what's left of the warmup.
+        sets[2] = sets[2] with { Completed = true };
+        Assert.Same(sets[3], RunOrder.Next(sets, (false, squat)));
+        sets[3] = sets[3] with { Skipped = true };
+        Assert.Same(sets[4], RunOrder.Next(sets, (false, squat)));
+        Assert.Same(sets[4], RunOrder.Next(sets, null));
+        sets[4] = sets[4] with { Completed = true };
+        Assert.Same(sets[0], RunOrder.Next(sets, (false, press)));
+
+        Assert.Null(RunOrder.Next(sets.Select(set => set with { Skipped = true }).ToList(), null));
+    }
+
+    [Fact]
+    public void The_same_exercise_in_the_warmup_is_its_own_group()
+    {
+        var squat = Guid.NewGuid();
+        SessionSetDto[] sets = [Set(squat, warmup: true), Set(squat)];
+
+        Assert.Same(sets[1], RunOrder.Next(sets, RunOrder.KeyOf(sets[1])));
+        Assert.NotEqual(RunOrder.KeyOf(sets[0]), RunOrder.KeyOf(sets[1]));
+    }
+
+    private static SessionSetDto Set(Guid exerciseId, bool warmup = false) => new(
+        Guid.NewGuid(), Guid.Empty, exerciseId, "Exercise", null, 1, null, null, null, null, Completed: false, Skipped: false,
+        null, null, null, null, null, null, null, null, Now, IsWarmup: warmup);
+
+    [Fact]
     public void NextDay_follows_the_last_completed_day_and_wraps()
     {
         var regimen = Regimen("Push", "Pull", "Rest", "Legs");

@@ -132,8 +132,9 @@ public static class SessionEndpoints
                         ExerciseId = prescription.ExerciseId,
                         RegimenExerciseId = prescription.Id,
                         SetIndex = setIndex,
+                        IsWarmup = prescription.IsWarmup,
                         Weight = kind == ExerciseKinds.Cardio ? null : prescription.TargetWeight,
-                        Reps = kind == ExerciseKinds.Strength ? prescription.TargetReps ?? prescription.TargetRepsMin : null,
+                        Reps = kind == ExerciseKinds.Strength && !prescription.IsWarmup ? prescription.TargetReps ?? prescription.TargetRepsMin : null,
                         Completed = false,
                         Skipped = false,
                         LoggedAt = now
@@ -211,6 +212,34 @@ public static class SessionEndpoints
             return Results.Ok(ToDetail(detail!));
         });
 
+        sessions.MapPost("/{id:guid}/skip-warmup", async (Guid id, HttpContext http, WorkoutDbContext db, CancellationToken cancellationToken) =>
+        {
+            var principal = GetPrincipal(http);
+            var session = await db.Sessions.OwnedBy(principal)
+                .Include(item => item.Sets)
+                .FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+            if (session is null)
+            {
+                return Results.NotFound();
+            }
+
+            if (session.Status != SessionStatus.InProgress)
+            {
+                return Results.BadRequest(new { error = "Only in-progress sessions can be updated." });
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            foreach (var set in session.Sets.Where(item => item.IsWarmup && !item.Completed && !item.Skipped))
+            {
+                set.Skipped = true;
+                set.LoggedAt = now;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            var detail = await LoadSessionAsync(db.Sessions, id, cancellationToken);
+            return Results.Ok(ToDetail(detail!));
+        });
+
         sessions.MapPost("/{id:guid}/complete", async (
             Guid id,
             CompleteSessionRequest? request,
@@ -281,7 +310,7 @@ public static class SessionEndpoints
             var setsQuery = db.SessionSets
                 .AsNoTracking()
                 .OwnedBy(principal)
-                .Where(item => item.ExerciseId == id && item.Completed);
+                .Where(item => item.ExerciseId == id && item.Completed && !item.IsWarmup);
 
             if (excludeSessionId is Guid excluded)
             {
@@ -302,7 +331,7 @@ public static class SessionEndpoints
                 .AsNoTracking()
                 .Include(item => item.Exercise)
                 .Include(item => item.RegimenExercise)
-                .Where(item => item.SessionId == lastSessionId && item.ExerciseId == id)
+                .Where(item => item.SessionId == lastSessionId && item.ExerciseId == id && !item.IsWarmup)
                 .OrderBy(item => item.SetIndex)
                 .ToListAsync(cancellationToken);
 
@@ -327,7 +356,8 @@ public static class SessionEndpoints
 
     private static SessionSummaryDto ToSummary(Session session)
     {
-        var logged = session.Sets.Where(item => item.Completed && !item.Skipped).ToList();
+        var sets = session.Sets.Where(item => !item.IsWarmup).ToList();
+        var logged = sets.Where(item => item.Completed && !item.Skipped).ToList();
         var cardio = logged.Where(item => item.Exercise.Kind == ExerciseKinds.Cardio).ToList();
         return new SessionSummaryDto(
             session.Id,
@@ -339,9 +369,9 @@ public static class SessionEndpoints
             session.StartedAt,
             session.CompletedAt,
             session.Status,
-            session.Sets.Count,
-            session.Sets.Count(item => item.Completed || item.Skipped),
-            session.Sets.Count(item => item.Skipped),
+            sets.Count,
+            sets.Count(item => item.Completed || item.Skipped),
+            sets.Count(item => item.Skipped),
             logged.Sum(item => ProgressAnalytics.SetVolume(item.Reps, item.Weight)),
             cardio.Sum(item => item.DurationSeconds ?? 0),
             cardio.Sum(item => item.DistanceMeters ?? 0));
@@ -351,11 +381,12 @@ public static class SessionEndpoints
     {
         // Sets whose prescription was deleted keep their exercises together, in the order they were done.
         var firstLogged = session.Sets
-            .GroupBy(item => item.ExerciseId)
+            .GroupBy(item => (item.IsWarmup, item.ExerciseId))
             .ToDictionary(group => group.Key, group => group.Min(item => item.LoggedAt));
         var sets = session.Sets
-            .OrderBy(item => item.RegimenExercise?.SortOrder ?? int.MaxValue)
-            .ThenBy(item => firstLogged[item.ExerciseId])
+            .OrderByDescending(item => item.IsWarmup)
+            .ThenBy(item => item.RegimenExercise?.SortOrder ?? int.MaxValue)
+            .ThenBy(item => firstLogged[(item.IsWarmup, item.ExerciseId)])
             .ThenBy(item => item.ExerciseId)
             .ThenBy(item => item.SetIndex)
             .Select(ToSetDto)
@@ -378,7 +409,7 @@ public static class SessionEndpoints
     private static SessionSetDto ToSetDto(SessionSet set)
     {
         var rx = set.RegimenExercise;
-        var rest = rx?.RestSeconds ?? set.Exercise.DefaultRestSeconds;
+        var rest = set.IsWarmup ? null : rx?.RestSeconds ?? set.Exercise.DefaultRestSeconds;
         var kind = set.Exercise.Kind;
         var lifting = kind == ExerciseKinds.Strength ? rx : null;
         var loaded = kind == ExerciseKinds.Cardio ? null : rx;
@@ -412,7 +443,8 @@ public static class SessionEndpoints
             set.DistanceMeters,
             set.HeartRate,
             timed?.TargetDurationSeconds,
-            cardio?.TargetDistanceMeters);
+            cardio?.TargetDistanceMeters,
+            set.IsWarmup);
     }
 
     private static string? TrimOrNull(string? value) =>

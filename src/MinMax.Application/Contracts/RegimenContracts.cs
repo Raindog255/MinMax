@@ -43,7 +43,8 @@ public sealed record RegimenExerciseDto(
     string? Notes,
     string ExerciseKind = ExerciseKinds.Strength,
     int? TargetDurationSeconds = null,
-    decimal? TargetDistanceMeters = null);
+    decimal? TargetDistanceMeters = null,
+    bool IsWarmup = false);
 
 public sealed record CreateRegimenRequest(
     string Name,
@@ -65,6 +66,7 @@ public sealed record UpdateRegimenDayRequest(
 
 public sealed record ReorderDaysRequest(IReadOnlyList<Guid> DayIds);
 
+/// <param name="IsWarmup">Puts it in the day's warmup. Weight, RPE, %1RM, distance and rest are dropped there.</param>
 public sealed record CreateRegimenExerciseRequest(
     Guid ExerciseId,
     int TargetSets,
@@ -77,7 +79,8 @@ public sealed record CreateRegimenExerciseRequest(
     int? RestSeconds,
     string? Notes,
     int? TargetDurationSeconds = null,
-    decimal? TargetDistanceMeters = null);
+    decimal? TargetDistanceMeters = null,
+    bool IsWarmup = false);
 
 public sealed record UpdateRegimenExerciseRequest(
     Guid ExerciseId,

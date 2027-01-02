@@ -14,6 +14,9 @@ public sealed class RegimenExercise
 
     public int SortOrder { get; set; }
 
+    /// <summary>In the day's warmup, which comes before the exercises and has no load or rest.</summary>
+    public bool IsWarmup { get; set; }
+
     public int TargetSets { get; set; }
 
     public int? TargetReps { get; set; }

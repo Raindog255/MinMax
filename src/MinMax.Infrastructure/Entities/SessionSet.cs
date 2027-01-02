@@ -18,6 +18,12 @@ public sealed class SessionSet
 
     public int SetIndex { get; set; }
 
+    /// <summary>
+    /// Part of the warmup when the workout started. Kept here because the plan can change or go away later, and
+    /// warmups must stay out of totals, progress and the heatmap.
+    /// </summary>
+    public bool IsWarmup { get; set; }
+
     public int? Reps { get; set; }
 
     public decimal? Weight { get; set; }

@@ -56,86 +56,104 @@ else
                        @bind:get="day.Notes" @bind:set="value => SetDayNotesAsync(day, value)" />
             </header>
 
-            <div class="rx-sheet" data-sheet>
-                @if (day.Rows.Count > 0)
-                {
-                    <div class="rx-row rx-head" aria-hidden="true">
-                        <span></span><span>Exercise</span><span>Sets</span><span>@(day.Rows.All(row => row.Kind == ExerciseKinds.Strength) ? "Reps" : "Reps, time")</span><span>@Settings.Unit</span><span>RPE</span><span>% 1RM</span><span>Rest</span><span></span>
-                    </div>
-                }
-                @foreach (var row in day.Rows)
-                {
-                    <div class="rx-row @(row == _dragged ? "dragging" : null) @(row == _dropTarget ? "drop" : null)" @key="row.Key"
-                         role="group" aria-label="@row.ExerciseName"
-                         @onkeydown="args => OnRowKeyAsync(day, row, args)"
-                         @ondragenter="() => _dropTarget = _dragged is not null && day.Rows.Contains(_dragged) ? row : null"
-                         @ondrop="() => DropAsync(day, row)">
-                        <span class="grip" draggable="true" title="Drag to reorder" @ondragstart="() => _dragged = row" @ondragend="EndDrag"><Icon Name="grip" /></span>
-                        <div class="rx-name">
-                            @if (row == _swapping)
+            @foreach (var warmup in new[] { true, false })
+            {
+                var rows = warmup ? day.Warmups : day.Rows;
+                <div class="rx-sheet" data-sheet role="group" aria-label="@(warmup ? $"Warmup for {day.Name}" : $"Exercises for {day.Name}")">
+                    @if (day.Warmups.Count > 0)
+                    {
+                        <h3 class="rx-title">@(warmup ? "Warmup" : "Exercises")</h3>
+                    }
+                    @if (warmup && rows.Count > 0)
+                    {
+                        <div class="rx-row rx-head warmup" aria-hidden="true">
+                            <span></span><span>Warmup</span><span>Sets</span><span>@(rows.All(row => row.Kind == ExerciseKinds.Strength) ? "Reps" : "Reps, time")</span>
+                        </div>
+                    }
+                    else if (rows.Count > 0)
+                    {
+                        <div class="rx-row rx-head" aria-hidden="true">
+                            <span></span><span>Exercise</span><span>Sets</span><span>@(rows.All(row => row.Kind == ExerciseKinds.Strength) ? "Reps" : "Reps, time")</span><span>@Settings.Unit</span><span>RPE</span><span>% 1RM</span><span>Rest</span><span></span>
+                        </div>
+                    }
+                    @foreach (var row in rows)
+                    {
+                        <div class="rx-row @(warmup ? "warmup" : null) @(row == _dragged ? "dragging" : null) @(row == _dropTarget ? "drop" : null)" @key="row.Key"
+                             role="group" aria-label="@row.ExerciseName"
+                             @onkeydown="args => OnRowKeyAsync(day, row, args)"
+                             @ondragenter="() => _dropTarget = _dragged is not null && rows.Contains(_dragged) ? row : null"
+                             @ondrop="() => DropAsync(day, row)">
+                            <span class="grip" draggable="true" title="Drag to reorder" @ondragstart="() => _dragged = row" @ondragend="EndDrag"><Icon Name="grip" /></span>
+                            <div class="rx-name">
+                                @if (row == _swapping)
+                                {
+                                    <ExercisePicker Id="@($"swap-{row.Key}")" Exercises="_exercises" Warmup="warmup" Label="@($"Replace {row.ExerciseName}")" Placeholder="@row.ExerciseName"
+                                                    OnPick="exercise => SwapAsync(day, row, exercise)" OnCreate="item => SwapToNewAsync(day, row, item.Name, item.Kind)" />
+                                    <button class="icon-btn" type="button" aria-label="Keep the current exercise" @onclick="() => _swapping = null"><Icon Name="close" /></button>
+                                }
+                                else
+                                {
+                                    <button type="button" title="Replace exercise" aria-label="@($"{row.ExerciseName}. Replace exercise")" @onclick="() => BeginSwap(row)">@row.ExerciseName</button>
+                                }
+                            </div>
+                            <label><span>Sets</span><input id="@CellId(row, "sets")" type="text" inputmode="numeric" autocomplete="off" data-select data-col="sets"
+                                   @bind:get="Text(row.Sets)" @bind:set="value => SetSetsAsync(day, row, value)" /></label>
+                            @if (row.Kind == ExerciseKinds.Strength)
                             {
-                                <ExercisePicker Id="@($"swap-{row.Key}")" Exercises="_exercises" Label="@($"Replace {row.ExerciseName}")" Placeholder="@row.ExerciseName"
-                                                OnPick="exercise => SwapAsync(day, row, exercise)" OnCreate="item => SwapToNewAsync(day, row, item.Name, item.Kind)" />
-                                <button class="icon-btn" type="button" aria-label="Keep the current exercise" @onclick="() => _swapping = null"><Icon Name="close" /></button>
+                                <label><span>Reps</span><input id="@CellId(row, "reps")" type="text" autocomplete="off" data-select data-col="reps" placeholder="open"
+                                       @bind:get="PrescriptionText.Reps(row.Reps, row.RepsMin, row.RepsMax)" @bind:set="value => SetRepsAsync(day, row, value)" /></label>
                             }
                             else
                             {
-                                <button type="button" title="Replace exercise" aria-label="@($"{row.ExerciseName}. Replace exercise")" @onclick="() => BeginSwap(row)">@row.ExerciseName</button>
+                                <label><span>Time</span><input id="@CellId(row, "time")" type="text" autocomplete="off" data-select data-col="reps" placeholder="open"
+                                       @bind:get="PrescriptionText.Duration(row.Seconds)" @bind:set="value => SetTimeAsync(day, row, value)" /></label>
+                            }
+                            @if (!warmup)
+                            {
+                                @if (row.Kind == ExerciseKinds.Cardio)
+                                {
+                                    <label><span>Distance</span><input id="@CellId(row, "distance")" type="text" autocomplete="off" data-select data-col="weight" placeholder="@Settings.DistanceUnit"
+                                           @bind:get="Distance.Text(row.Meters, Settings.DistanceUnit)" @bind:set="value => SetDistanceAsync(day, row, value)" /></label>
+                                }
+                                else
+                                {
+                                    <label><span>@Settings.Unit</span><input id="@CellId(row, "weight")" type="text" inputmode="decimal" autocomplete="off" data-select data-col="weight" placeholder="–"
+                                           @bind:get="Text(row.Weight)" @bind:set="value => SetWeightAsync(day, row, value)" /></label>
+                                }
+                                <label><span>RPE</span><input id="@CellId(row, "rpe")" type="text" inputmode="decimal" autocomplete="off" data-select data-col="rpe" placeholder="–"
+                                       @bind:get="Text(row.Rpe)" @bind:set="value => SetRpeAsync(day, row, value)" /></label>
+                                @if (row.Kind == ExerciseKinds.Strength)
+                                {
+                                    <label><span>% 1RM</span><input id="@CellId(row, "percent")" type="text" inputmode="decimal" autocomplete="off" data-select data-col="percent" placeholder="–"
+                                           @bind:get="Text(row.Percent)" @bind:set="value => SetPercentAsync(day, row, value)" /></label>
+                                }
+                                else
+                                {
+                                    <span class="rx-blank"></span>
+                                }
+                                <label><span>Rest</span><input id="@CellId(row, "rest")" type="text" autocomplete="off" data-select data-col="rest"
+                                       placeholder="@(DefaultRest(row) is int rest ? PrescriptionText.Rest(rest) : "none")"
+                                       @bind:get="PrescriptionText.Rest(row.Rest)" @bind:set="value => SetRestAsync(day, row, value)" /></label>
+                            }
+                            <div class="row-tools">
+                                <button class="icon-btn touch-only" type="button" aria-label="@($"Move {row.ExerciseName} up")" disabled="@(row == rows[0])" @onclick="() => MoveRowAsync(day, row, -1)"><Icon Name="up" /></button>
+                                <button class="icon-btn touch-only" type="button" aria-label="@($"Move {row.ExerciseName} down")" disabled="@(row == rows[^1])" @onclick="() => MoveRowAsync(day, row, 1)"><Icon Name="down" /></button>
+                                <button class="icon-btn" type="button" title="Add a note" aria-label="@($"Note for {row.ExerciseName}")" aria-expanded="@(row.ShowNotes ? "true" : "false")" @onclick="() => ToggleNotes(row)"><Icon Name="note" /></button>
+                                <button class="icon-btn" type="button" title="Remove" aria-label="@($"Remove {row.ExerciseName}")" @onclick="() => RemoveRowAsync(day, row)"><Icon Name="close" /></button>
+                            </div>
+                            @if (row.ShowNotes)
+                            {
+                                <input class="rx-notes" id="@CellId(row, "notes")" type="text" aria-label="@($"Note for {row.ExerciseName}")" maxlength="2000"
+                                       placeholder="@(warmup ? "Cue to show, e.g. each side" : "Cue to show while lifting, e.g. pause on the chest")"
+                                       @bind:get="row.Notes" @bind:set="value => SetNotesAsync(day, row, value)" />
                             }
                         </div>
-                        <label><span>Sets</span><input id="@CellId(row, "sets")" type="text" inputmode="numeric" autocomplete="off" data-select data-col="sets"
-                               @bind:get="Text(row.Sets)" @bind:set="value => SetSetsAsync(day, row, value)" /></label>
-                        @if (row.Kind == ExerciseKinds.Strength)
-                        {
-                            <label><span>Reps</span><input id="@CellId(row, "reps")" type="text" autocomplete="off" data-select data-col="reps" placeholder="open"
-                                   @bind:get="PrescriptionText.Reps(row.Reps, row.RepsMin, row.RepsMax)" @bind:set="value => SetRepsAsync(day, row, value)" /></label>
-                        }
-                        else
-                        {
-                            <label><span>Time</span><input id="@CellId(row, "time")" type="text" autocomplete="off" data-select data-col="reps" placeholder="open"
-                                   @bind:get="PrescriptionText.Duration(row.Seconds)" @bind:set="value => SetTimeAsync(day, row, value)" /></label>
-                        }
-                        @if (row.Kind == ExerciseKinds.Cardio)
-                        {
-                            <label><span>Distance</span><input id="@CellId(row, "distance")" type="text" autocomplete="off" data-select data-col="weight" placeholder="@Settings.DistanceUnit"
-                                   @bind:get="Distance.Text(row.Meters, Settings.DistanceUnit)" @bind:set="value => SetDistanceAsync(day, row, value)" /></label>
-                        }
-                        else
-                        {
-                            <label><span>@Settings.Unit</span><input id="@CellId(row, "weight")" type="text" inputmode="decimal" autocomplete="off" data-select data-col="weight" placeholder="–"
-                                   @bind:get="Text(row.Weight)" @bind:set="value => SetWeightAsync(day, row, value)" /></label>
-                        }
-                        <label><span>RPE</span><input id="@CellId(row, "rpe")" type="text" inputmode="decimal" autocomplete="off" data-select data-col="rpe" placeholder="–"
-                               @bind:get="Text(row.Rpe)" @bind:set="value => SetRpeAsync(day, row, value)" /></label>
-                        @if (row.Kind == ExerciseKinds.Strength)
-                        {
-                            <label><span>% 1RM</span><input id="@CellId(row, "percent")" type="text" inputmode="decimal" autocomplete="off" data-select data-col="percent" placeholder="–"
-                                   @bind:get="Text(row.Percent)" @bind:set="value => SetPercentAsync(day, row, value)" /></label>
-                        }
-                        else
-                        {
-                            <span class="rx-blank"></span>
-                        }
-                        <label><span>Rest</span><input id="@CellId(row, "rest")" type="text" autocomplete="off" data-select data-col="rest"
-                               placeholder="@(DefaultRest(row) is int rest ? PrescriptionText.Rest(rest) : "none")"
-                               @bind:get="PrescriptionText.Rest(row.Rest)" @bind:set="value => SetRestAsync(day, row, value)" /></label>
-                        <div class="row-tools">
-                            <button class="icon-btn touch-only" type="button" aria-label="@($"Move {row.ExerciseName} up")" disabled="@(row == day.Rows[0])" @onclick="() => MoveRowAsync(day, row, -1)"><Icon Name="up" /></button>
-                            <button class="icon-btn touch-only" type="button" aria-label="@($"Move {row.ExerciseName} down")" disabled="@(row == day.Rows[^1])" @onclick="() => MoveRowAsync(day, row, 1)"><Icon Name="down" /></button>
-                            <button class="icon-btn" type="button" title="Add a note" aria-label="@($"Note for {row.ExerciseName}")" aria-expanded="@(row.ShowNotes ? "true" : "false")" @onclick="() => ToggleNotes(row)"><Icon Name="note" /></button>
-                            <button class="icon-btn" type="button" title="Remove" aria-label="@($"Remove {row.ExerciseName}")" @onclick="() => RemoveRowAsync(day, row)"><Icon Name="close" /></button>
-                        </div>
-                        @if (row.ShowNotes)
-                        {
-                            <input class="rx-notes" id="@CellId(row, "notes")" type="text" aria-label="@($"Note for {row.ExerciseName}")" maxlength="2000"
-                                   placeholder="Cue to show while lifting, e.g. pause on the chest"
-                                   @bind:get="row.Notes" @bind:set="value => SetNotesAsync(day, row, value)" />
-                        }
-                    </div>
-                }
-                <ExercisePicker Id="@($"add-{day.Key}")" Exercises="_exercises" Label="@($"Add exercise to {day.Name}")"
-                                OnPick="exercise => AddRowAsync(day, exercise)" OnCreate="item => AddNewAsync(day, item.Name, item.Kind)" />
-            </div>
+                    }
+                    <ExercisePicker Id="@AddId(day, warmup)" Exercises="_exercises" Warmup="warmup"
+                                    Label="@(warmup ? $"Add warmup to {day.Name}" : $"Add exercise to {day.Name}")" Placeholder="@(warmup ? "Add warmup" : "Add exercise")"
+                                    OnPick="exercise => AddRowAsync(day, exercise, warmup)" OnCreate="item => AddNewAsync(day, item.Name, item.Kind, warmup)" />
+                </div>
+            }
         </section>
     }
 
@@ -145,7 +163,7 @@ else
         <button class="btn @(_days.Count == 0 ? "go" : null)" type="submit" disabled="@string.IsNullOrWhiteSpace(_newDay)">Add day</button>
     </form>
 
-    @if (_days.Any(day => day.Rows.Count > 0))
+    @if (_days.Any(day => day.Rows.Count + day.Warmups.Count > 0))
     {
         <p class="key-hints">
             <kbd>Enter</kbd> or <kbd>↓</kbd> moves down a column. <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> moves the exercise.
@@ -287,7 +305,7 @@ else
         var day = new DayModel { Name = _newDay.Trim() };
         _newDay = string.Empty;
         _days.Add(day);
-        _focusNext = $"add-{day.Key}";
+        _focusNext = AddId(day, warmup: false);
         return SendAsync(async () =>
         {
             var saved = await Api.AddDayAsync(Id, new CreateRegimenDayRequest(day.Name, day.Notes));
@@ -345,16 +363,18 @@ else
 
     // --- Exercises in a day ---
 
-    private Task AddRowAsync(DayModel day, ExerciseDto exercise) => AddRowAsync(day, exercise.Name, exercise.Kind, () => Task.FromResult(exercise));
+    private Task AddRowAsync(DayModel day, ExerciseDto exercise, bool warmup) =>
+        AddRowAsync(day, exercise.Name, exercise.Kind, warmup, () => Task.FromResult(exercise));
 
-    private Task AddNewAsync(DayModel day, string name, string kind) => AddRowAsync(day, name, kind, () => CreateExerciseAsync(name, kind));
+    private Task AddNewAsync(DayModel day, string name, string kind, bool warmup) =>
+        AddRowAsync(day, name, kind, warmup, () => CreateExerciseAsync(name, kind));
 
-    private Task AddRowAsync(DayModel day, string name, string kind, Func<Task<ExerciseDto>> resolve)
+    private Task AddRowAsync(DayModel day, string name, string kind, bool warmup, Func<Task<ExerciseDto>> resolve)
     {
         CommitRemoval();
-        var row = new RowModel { ExerciseName = name };
+        var row = new RowModel { ExerciseName = name, IsWarmup = warmup };
         row.UseDefaults(kind);
-        day.Rows.Add(row);
+        day.ListOf(row).Add(row);
         _focusNext = CellId(row, "sets");
         return SendAsync(async () =>
         {
@@ -362,8 +382,8 @@ else
             row.ExerciseId = exercise.Id;
             var saved = await Api.AddExerciseAsync(Id, day.Id, new CreateRegimenExerciseRequest(
                 row.ExerciseId, row.Sets, row.Reps, row.RepsMin, row.RepsMax, row.Weight, row.Rpe, row.Percent, row.Rest, row.Notes,
-                row.Seconds, row.Meters));
-            row.Id = saved!.Days.First(item => item.Id == day.Id).Exercises[^1].Id;
+                row.Seconds, row.Meters, warmup));
+            row.Id = saved!.Days.First(item => item.Id == day.Id).Exercises.Last(item => item.IsWarmup == warmup).Id;
         });
     }
 
@@ -416,28 +436,30 @@ else
     private Task RemoveRowAsync(DayModel day, RowModel row)
     {
         CommitRemoval();
-        var index = day.Rows.IndexOf(row);
-        day.Rows.Remove(row);
+        var rows = day.ListOf(row);
+        var index = rows.IndexOf(row);
+        rows.Remove(row);
         return HoldRemovalAsync(new Removal(
             $"Removed {row.ExerciseName} from {day.Name}",
-            () => day.Rows.Insert(index, row),
+            () => rows.Insert(index, row),
             () => Api.DeleteExerciseAsync(Id, day.Id, row.Id)));
     }
 
     private Task MoveRowAsync(DayModel day, RowModel row, int delta) =>
-        PlaceRowAsync(day, row, day.Rows.IndexOf(row) + delta);
+        PlaceRowAsync(day, row, day.ListOf(row).IndexOf(row) + delta);
 
     private Task PlaceRowAsync(DayModel day, RowModel row, int index)
     {
-        if (index < 0 || index >= day.Rows.Count || day.Rows[index] == row)
+        var rows = day.ListOf(row);
+        if (index < 0 || index >= rows.Count || rows[index] == row)
         {
             return Task.CompletedTask;
         }
 
         CommitRemoval();
-        day.Rows.Remove(row);
-        day.Rows.Insert(Math.Min(index, day.Rows.Count), row);
-        return SendAsync(() => Api.ReorderExercisesAsync(Id, day.Id, day.Rows.Select(item => item.Id).Where(id => id != Guid.Empty).ToList()));
+        rows.Remove(row);
+        rows.Insert(Math.Min(index, rows.Count), row);
+        return SendAsync(() => Api.ReorderExercisesAsync(Id, day.Id, day.Warmups.Concat(day.Rows).Select(item => item.Id).Where(id => id != Guid.Empty).ToList()));
     }
 
     private async Task OnRowKeyAsync(DayModel day, RowModel row, KeyboardEventArgs args)
@@ -455,9 +477,9 @@ else
     {
         var row = _dragged;
         EndDrag();
-        if (row is not null && day.Rows.Contains(row))
+        if (row is not null && day.ListOf(target).Contains(row))
         {
-            await PlaceRowAsync(day, row, day.Rows.IndexOf(target));
+            await PlaceRowAsync(day, row, day.ListOf(target).IndexOf(target));
         }
     }
 
@@ -596,6 +618,8 @@ else
 
     // --- Text ---
 
+    private static string AddId(DayModel day, bool warmup) => $"{(warmup ? "warm" : "add")}-{day.Key}";
+
     private static string CellId(RowModel row, string column) => $"{column}-{row.Key}";
 
     private static string Text(decimal? value) => PrescriptionText.Number(value);
@@ -604,7 +628,7 @@ else
 
     private string Meta(DayModel day)
     {
-        if (day.Rows.Count == 0)
+        if (day.Rows.Count + day.Warmups.Count == 0)
         {
             return "Empty";
         }
@@ -612,9 +636,10 @@ else
         // 45 seconds of work per set is a rough middle for strength and hypertrophy sets, 20 minutes for open cardio.
         var seconds = day.Rows.Sum(row => row.Sets * (
             (row.Kind == ExerciseKinds.Strength ? null : row.Seconds) ?? (row.Kind == ExerciseKinds.Cardio ? 1200 : 45)
-            + (row.Rest ?? DefaultRest(row) ?? 0)));
+            + (row.Rest ?? DefaultRest(row) ?? 0)))
+            + day.Warmups.Sum(row => row.Sets * ((row.Kind == ExerciseKinds.Strength ? null : row.Seconds) ?? (row.Kind == ExerciseKinds.Cardio ? 300 : 30)));
         var sets = day.Rows.Sum(row => row.Sets);
-        return $"{sets} {(sets == 1 ? "set" : "sets")}, about {Math.Max(5, (int)Math.Round(seconds / 300d) * 5)} min";
+        return $"{(day.Rows.Count == 0 ? "Warmup only" : sets == 1 ? "1 set" : $"{sets} sets")}, about {Math.Max(5, (int)Math.Round(seconds / 300d) * 5)} min";
     }
 
     private sealed record Removal(string Text, Action Restore, Func<Task> Commit);
@@ -629,14 +654,19 @@ else
 
         public string? Notes { get; set; }
 
+        public List<RowModel> Warmups { get; private init; } = [];
+
         public List<RowModel> Rows { get; private init; } = [];
+
+        public List<RowModel> ListOf(RowModel row) => row.IsWarmup ? Warmups : Rows;
 
         public static DayModel From(RegimenDayDto day) => new()
         {
             Id = day.Id,
             Name = day.Name,
             Notes = day.Notes,
-            Rows = day.Exercises.Select(RowModel.From).ToList()
+            Warmups = day.Exercises.Where(item => item.IsWarmup).Select(RowModel.From).ToList(),
+            Rows = day.Exercises.Where(item => !item.IsWarmup).Select(RowModel.From).ToList()
         };
     }
 
@@ -651,6 +681,8 @@ else
         public string ExerciseName { get; set; } = string.Empty;
 
         public string Kind { get; private set; } = ExerciseKinds.Strength;
+
+        public bool IsWarmup { get; init; }
 
         public int Sets { get; set; }
 
@@ -682,7 +714,10 @@ else
             (Reps, RepsMin, RepsMax, Weight, Rpe, Percent, Seconds, Meters) = (null, null, null, null, null, null, null, null);
             (Sets, Reps, Seconds) = kind switch
             {
-                ExerciseKinds.Timed => (3, (int?)null, (int?)30),
+                ExerciseKinds.Timed when IsWarmup => (1, (int?)null, (int?)30),
+                ExerciseKinds.Cardio when IsWarmup => (1, null, 5 * 60),
+                _ when IsWarmup => (1, 10, null),
+                ExerciseKinds.Timed => (3, null, 30),
                 ExerciseKinds.Cardio => (1, null, 20 * 60),
                 _ => (3, 8, null)
             };
@@ -694,6 +729,7 @@ else
             ExerciseId = item.ExerciseId,
             ExerciseName = item.ExerciseName,
             Kind = item.ExerciseKind,
+            IsWarmup = item.IsWarmup,
             Sets = item.TargetSets,
             Reps = item.TargetReps,
             RepsMin = item.TargetRepsMin,

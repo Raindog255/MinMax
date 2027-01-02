@@ -1,20 +1,27 @@
-@* One line per exercise: name on the left, prescription on the right. *@
+@* One line per exercise: name on the left, prescription on the right. The warmup, if there is one, comes first. *@
 @inject UserSettings Settings
 
-<ul class="day-lines">
-    @foreach (var item in Day.Exercises)
+@foreach (var section in Day.Exercises.GroupBy(item => item.IsWarmup))
+{
+    if (Day.Exercises[0].IsWarmup)
     {
-        <li>
-            <span>@item.ExerciseName</span>
-            <b>@Work(item)</b>
-            <small>@Detail(item)</small>
-            @if (!string.IsNullOrWhiteSpace(item.Notes))
-            {
-                <small>@item.Notes</small>
-            }
-        </li>
+        <h3 class="day-part">@(section.Key ? "Warmup" : "Exercises")</h3>
     }
-</ul>
+    <ul class="day-lines">
+        @foreach (var item in section)
+        {
+            <li>
+                <span>@item.ExerciseName</span>
+                <b>@Work(item)</b>
+                <small>@Detail(item)</small>
+                @if (!string.IsNullOrWhiteSpace(item.Notes))
+                {
+                    <small>@item.Notes</small>
+                }
+            </li>
+        }
+    </ul>
+}
 
 @code {
     [Parameter, EditorRequired] public RegimenDayDto Day { get; set; } = default!;
