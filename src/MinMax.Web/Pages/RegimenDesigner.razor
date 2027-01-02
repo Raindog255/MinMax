@@ -362,7 +362,7 @@ else
             row.ExerciseId = exercise.Id;
             var saved = await Api.AddExerciseAsync(Id, day.Id, new CreateRegimenExerciseRequest(
                 row.ExerciseId, row.Sets, row.Reps, row.RepsMin, row.RepsMax, row.Weight, row.Rpe, row.Percent, row.Rest, row.Notes,
-            row.Seconds, row.Meters));
+                row.Seconds, row.Meters));
             row.Id = saved!.Days.First(item => item.Id == day.Id).Exercises[^1].Id;
         });
     }
