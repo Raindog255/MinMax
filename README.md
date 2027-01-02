@@ -90,8 +90,9 @@ Authorization: Bearer minmax-dev-key-change-me
 3. Adjust weight and reps, tap an RPE if you want one → **Log set** → the rest timer runs. During the rest, the RPE row rates the set you just did.
 4. Refresh during the rest → the workout and the remaining rest are still there.
 5. On a timed or cardio set: **Start** → the timer counts up, gives the cue at the target and keeps counting → **Done** → **Log set**. Refresh while it runs and it carries on.
-6. Settings → When a timer ends (both / vibrate / sound / silent) → **Test it**.
-7. **Finish workout** → History opens on the workout you just did.
+6. In the designer, **Add warmup** above a day's exercises and start that day → the warmup comes first → **Check off set** moves on with no rest timer, and **Skip warmup** goes straight to the exercises.
+7. Settings → When a timer ends (both / vibrate / sound / silent) → **Test it**.
+8. **Finish workout** → History opens on the workout you just did.
 
 ### Home phone access (LAN / Tailscale — no paid hosting)
 
@@ -220,6 +221,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `dotnet restore` / `build` / `t
 - **Start** from Train, regimen overview “Start”, or `/workout?dayId=…`
 - **Log** weight and reps per set, or skip it. RPE and %1RM are optional and start empty, with the plan's target shown beside them; one tap fills them in; fix or undo a logged set; change exercise order mid-workout
 - **Exercise types**: weight and reps, time (planks, hangs, carries, with optional weight) or cardio. Cardio records time plus optional distance, RPE and average heart rate, and works out speed and pace. Distances are stored in meters, so switching between mi and km converts them
+- **Warmup**: each day can start with bodyweight moves and stretches, taken from the same exercise library. They have sets plus reps or a time, and no weight, RPE or rest. On the phone each set is checked off in one tap, with no rest timer. For timed ones, **Done** saves the time held and moves on. Warmups show in History under their own heading and are left out of set counts, Progress, the heatmap and "last time"
 - **Work timer** for timed and cardio sets: counts up, gives the cue at the target and runs until **Done**. It survives a refresh, and rest counts from when it stopped. You can also type the time in
 - **Rest timer** uses prescription rest (else exercise default); ±15 s, skip, and it keeps time through a refresh
 - **Screen Wake Lock** via JS interop while a session is active

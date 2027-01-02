@@ -46,7 +46,7 @@ public static class ProgressEndpoints
             var sessionVolume = sessions
                 .Select(session =>
                 {
-                    var completed = session.Sets.Where(set => set.Completed && !set.Skipped).ToList();
+                    var completed = session.Sets.Where(set => set.Completed && !set.Skipped && !set.IsWarmup).ToList();
                     var volume = completed.Sum(set => ProgressAnalytics.SetVolume(set.Reps, set.Weight));
                     var label = session.RegimenDay?.Name ?? session.RegimenDayName ?? "Workout";
                     return new SessionVolumePointDto(
@@ -62,7 +62,7 @@ public static class ProgressEndpoints
 
             var exerciseOptions = sessions
                 .SelectMany(session => session.Sets)
-                .Where(set => set.Completed && !set.Skipped)
+                .Where(set => set.Completed && !set.Skipped && !set.IsWarmup)
                 .GroupBy(set => set.ExerciseId)
                 .Select(group =>
                 {
@@ -85,7 +85,7 @@ public static class ProgressEndpoints
                     .Select(session =>
                     {
                         var sets = session.Sets
-                            .Where(set => set.ExerciseId == selected && set.Completed && !set.Skipped)
+                            .Where(set => set.ExerciseId == selected && set.Completed && !set.Skipped && !set.IsWarmup)
                             .ToList();
                         if (sets.Count == 0)
                         {
@@ -152,7 +152,7 @@ public static class ProgressEndpoints
                 .OwnedBy(principal)
                 .Include(set => set.Session)
                 .Include(set => set.Exercise)
-                .Where(set => set.Completed && !set.Skipped)
+                .Where(set => set.Completed && !set.Skipped && !set.IsWarmup)
                 .Where(set => set.LoggedAt >= lookbackStart && set.LoggedAt <= asOfUtc)
                 .Where(set => set.Session.Status != SessionStatus.Abandoned
                     || (set.Completed && !set.Skipped))

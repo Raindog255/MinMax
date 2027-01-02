@@ -80,7 +80,8 @@ public sealed class SessionApiTests : IDisposable
             await intruder.GetAsync($"/sessions/{session.Id}"),
             await intruder.PutAsJsonAsync($"/sessions/{session.Id}/sets/{set.Id}", Log(reps: 99)),
             await intruder.PostAsJsonAsync($"/sessions/{session.Id}/complete", new CompleteSessionRequest("mine now")),
-            await intruder.PostAsync($"/sessions/{session.Id}/abandon", null)
+            await intruder.PostAsync($"/sessions/{session.Id}/abandon", null),
+            await intruder.PostAsync($"/sessions/{session.Id}/skip-warmup", null)
         ];
         Assert.All(attempts, response => Assert.Equal(HttpStatusCode.NotFound, response.StatusCode));
 
@@ -144,7 +145,7 @@ public sealed class SessionApiTests : IDisposable
     {
         var household = await _api.HouseholdAsync();
         var plan = await TimedPlanAsync(household);
-        var session = await StartAsync(household, new Plan(plan.DayId, plan.BikeId));
+        var session = await StartAsync(household, new Plan(plan.RegimenId, plan.DayId, plan.BikeId));
         var hang = session.Sets.Single(set => set.ExerciseId == plan.HangId);
         var ride = session.Sets.Single(set => set.ExerciseId == plan.BikeId);
 
@@ -183,7 +184,7 @@ public sealed class SessionApiTests : IDisposable
     {
         var household = await _api.HouseholdAsync();
         var plan = await TimedPlanAsync(household);
-        var session = await StartAsync(household, new Plan(plan.DayId, plan.BikeId));
+        var session = await StartAsync(household, new Plan(plan.RegimenId, plan.DayId, plan.BikeId));
 
         var response = await household.PutAsJsonAsync(
             $"/sessions/{session.Id}/sets/{session.Sets[0].Id}", Work(seconds, (decimal?)meters, heartRate));
@@ -231,6 +232,103 @@ public sealed class SessionApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Warmups_come_first_and_carry_no_load_or_rest()
+    {
+        var household = await _api.HouseholdAsync();
+        var plan = await PlanAsync(household);
+        var day = await AddWarmupsAsync(household, plan);
+
+        Assert.Equal([true, true, false], day.Exercises.Select(item => item.IsWarmup));
+        var pushUps = day.Exercises[0];
+        Assert.Equal((2, 10, "Slow"), (pushUps.TargetSets, pushUps.TargetReps, pushUps.Notes));
+        AssertNoLoad(pushUps);
+
+        var saved = await Read<RegimenDetailDto>(await household.PutAsJsonAsync(
+            $"/regimens/{plan.RegimenId}/days/{plan.DayId}/exercises/{pushUps.Id}",
+            new UpdateRegimenExerciseRequest(plan.ExerciseId, 3, 12, null, null, 100m, 8m, 75m, 90, null, TargetDistanceMeters: 50m)));
+        var edited = saved.Days[0].Exercises[0];
+        Assert.Equal((true, 3, 12), (edited.IsWarmup, edited.TargetSets, edited.TargetReps));
+        AssertNoLoad(edited);
+
+        // The exercise's own default rest must not bring a timer back.
+        var session = await StartAsync(household, plan);
+        Assert.Equal([true, true, true, true, false, false], session.Sets.Select(set => set.IsWarmup));
+        Assert.All(session.Sets.Take(4), set => Assert.Null(set.PrescribedRestSeconds));
+        Assert.All(session.Sets.Skip(4), set => Assert.Equal(90, set.PrescribedRestSeconds));
+        Assert.All(session.Sets.Take(4), set => Assert.Null(set.Reps));
+
+        static void AssertNoLoad(RegimenExerciseDto item) => Assert.Equal(
+            (null, null, null, null, null),
+            (item.TargetWeight, item.TargetRpe, item.TargetPercent1Rm, item.RestSeconds, item.TargetDistanceMeters));
+    }
+
+    [Fact]
+    public async Task Warmups_show_in_the_workout_but_count_nowhere()
+    {
+        var household = await _api.HouseholdAsync();
+        var plan = await PlanAsync(household);
+        var day = await AddWarmupsAsync(household, plan);
+        var session = await StartAsync(household, plan);
+        var stretch = session.Sets.Single(set => set.ExerciseKind == ExerciseKinds.Timed);
+
+        await LogAsync(household, session, session.Sets[0], Done);
+        await LogAsync(household, session, stretch, Done with { DurationSeconds = 34 });
+        await LogAsync(household, session, session.Sets[3], Log(reps: 5));
+        var done = await Read<SessionDetailDto>(await household.PostAsJsonAsync($"/sessions/{session.Id}/complete", new CompleteSessionRequest(null)));
+
+        Assert.Equal((true, 34), (done.Sets.Single(set => set.Id == stretch.Id).Completed, done.Sets.Single(set => set.Id == stretch.Id).DurationSeconds));
+        Assert.Equal(2, done.Sets.Count(set => set is { IsWarmup: true, Completed: true }));
+
+        var summary = Assert.Single((await household.GetFromJsonAsync<List<SessionSummaryDto>>("/sessions"))!);
+        Assert.Equal((2, 1), (summary.SetCount, summary.CompletedSetCount));
+        Assert.Equal(1, Assert.Single((await household.GetFromJsonAsync<ProgressDto>("/progress"))!.SessionVolume).CompletedSets);
+
+        // Bench is both a warmup and an exercise here; only the exercise sets count.
+        await AssertSeesAsync(household, session.Id, volume: 500m);
+        var last = (await household.GetFromJsonAsync<ExerciseLastPerformanceDto>($"/exercises/{plan.ExerciseId}/last-performance"))!;
+        Assert.All(last.LastSets, set => Assert.False(set.IsWarmup));
+        var stretched = (await household.GetFromJsonAsync<ExerciseLastPerformanceDto>($"/exercises/{day.Exercises[1].ExerciseId}/last-performance"))!;
+        Assert.Empty(stretched.LastSets);
+    }
+
+    [Fact]
+    public async Task Skipping_the_warmup_leaves_finished_sets_and_exercises_alone()
+    {
+        var household = await _api.HouseholdAsync();
+        var plan = await PlanAsync(household);
+        await AddWarmupsAsync(household, plan);
+        var session = await StartAsync(household, plan);
+        await LogAsync(household, session, session.Sets[0], Done);
+
+        var after = await Read<SessionDetailDto>(await household.PostAsync($"/sessions/{session.Id}/skip-warmup", null));
+
+        Assert.Equal([false, true, true, false, false], after.Sets.Select(set => set.Skipped));
+        Assert.Equal([true, false, false, false, false], after.Sets.Select(set => set.Completed));
+
+        await household.PostAsJsonAsync($"/sessions/{session.Id}/complete", new CompleteSessionRequest(null));
+        Assert.Equal(HttpStatusCode.BadRequest, (await household.PostAsync($"/sessions/{session.Id}/skip-warmup", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Warmups_are_copied_with_their_day_and_keep_their_order()
+    {
+        var household = await _api.HouseholdAsync();
+        var plan = await PlanAsync(household);
+        var day = await AddWarmupsAsync(household, plan);
+        Guid[] order = [day.Exercises[1].Id, day.Exercises[0].Id, day.Exercises[2].Id];
+        var moved = await Read<RegimenDetailDto>(await household.PutAsJsonAsync(
+            $"/regimens/{plan.RegimenId}/days/{plan.DayId}/exercises/reorder", new ReorderExercisesRequest(order)));
+        Assert.Equal(order, moved.Days[0].Exercises.Select(item => item.Id));
+
+        var copied = await Read<RegimenDetailDto>(await household.PostAsync($"/regimens/{plan.RegimenId}/days/{plan.DayId}/duplicate", null));
+
+        var copy = copied.Days.Single(item => item.Id != plan.DayId);
+        Assert.Equal(
+            moved.Days[0].Exercises.Select(item => (item.ExerciseId, item.IsWarmup, item.TargetSets, item.TargetDurationSeconds)),
+            copy.Exercises.Select(item => (item.ExerciseId, item.IsWarmup, item.TargetSets, item.TargetDurationSeconds)));
+    }
+
+    [Fact]
     public async Task Distance_unit_is_saved_and_checked()
     {
         var household = await _api.HouseholdAsync();
@@ -241,6 +339,22 @@ public sealed class SessionApiTests : IDisposable
         Assert.Equal((Distance.Kilometers, settings.WeightUnit), (saved.DistanceUnit, saved.WeightUnit));
         var invalid = await household.PutAsJsonAsync("/settings", new UpdateAppSettingsRequest(null, null, null, "furlong"));
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    /// <summary>Checked off: no numbers.</summary>
+    private static UpdateSessionSetRequest Done => new(null, null, null, null, Completed: true, Skipped: false, null);
+
+    /// <summary>Adds two sets of the plan's own exercise and a stretch as the warmup, after the exercise is already there.</summary>
+    private static async Task<RegimenDayDto> AddWarmupsAsync(HttpClient caller, Plan plan)
+    {
+        var stretch = await Read<ExerciseDto>(await caller.PostAsJsonAsync("/exercises",
+            new CreateExerciseRequest("Hip stretch", null, 60, null, null, ExerciseKinds.Timed)));
+        var url = $"/regimens/{plan.RegimenId}/days/{plan.DayId}/exercises";
+        await Read<RegimenDetailDto>(await caller.PostAsJsonAsync(url,
+            new CreateRegimenExerciseRequest(plan.ExerciseId, 2, 10, null, null, 100m, 8m, 75m, 90, "Slow", IsWarmup: true)));
+        var saved = await Read<RegimenDetailDto>(await caller.PostAsJsonAsync(url,
+            new CreateRegimenExerciseRequest(stretch.Id, 1, null, null, null, null, null, null, null, null, TargetDurationSeconds: 30, IsWarmup: true)));
+        return saved.Days[0];
     }
 
     private static UpdateSessionSetRequest Work(int seconds, decimal? meters = null, int? heartRate = null, decimal? rpe = null) =>
@@ -314,8 +428,8 @@ public sealed class SessionApiTests : IDisposable
         var day = regimen.Days[0].Id;
         await Read<RegimenDetailDto>(await caller.PostAsJsonAsync($"/regimens/{regimen.Id}/days/{day}/exercises",
             new CreateRegimenExerciseRequest(exercise.Id, 2, 5, null, null, 100m, 8m, 75m, null, null)));
-        return new Plan(day, exercise.Id);
+        return new Plan(regimen.Id, day, exercise.Id);
     }
 
-    private sealed record Plan(Guid DayId, Guid ExerciseId);
+    private sealed record Plan(Guid RegimenId, Guid DayId, Guid ExerciseId);
 }

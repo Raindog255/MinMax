@@ -780,6 +780,14 @@ dialog.side form > .notice {
   color: var(--ink-2);
 }
 
+.day-part {
+  margin-top: 20px;
+}
+
+.day-part + :is(.day-lines, .plan-list) {
+  margin-top: 4px;
+}
+
 .lead-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1015,6 +1023,21 @@ input:is(.lede-input, .day-notes) {
   border-top: 1px solid var(--line);
 }
 
+.rx-title {
+  padding: 12px 20px 4px;
+  border-top: 1px solid var(--line);
+}
+
+/* The column headings name the section, except on narrow screens where they're hidden. */
+.rx-title:has(+ .rx-head) {
+  display: none;
+}
+
+.rx-title + .rx-head span:nth-child(2) {
+  color: var(--ink);
+  font-weight: 650;
+}
+
 .rx-row.rx-head {
   padding-block: 4px;
   color: var(--ink-2);
@@ -1099,6 +1122,7 @@ input:is(.lede-input, .day-notes) {
 }
 
 .rx-row .row-tools {
+  grid-column: -2 / -1;
   gap: 0;
   justify-content: flex-end;
 }
@@ -1260,6 +1284,10 @@ kbd {
   grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
   gap: 2px 16px;
   padding: 5px 0;
+}
+
+.history-detail .day-part {
+  margin-top: 12px;
 }
 
 .history-detail dt {
@@ -1658,6 +1686,19 @@ kbd {
   flex: 1 1 0;
 }
 
+/* A thinner run of segments, since the warmup comes first and isn't counted with the rest. */
+.set-track .warmup {
+  align-items: center;
+}
+
+.set-track .warmup i {
+  height: 3px;
+}
+
+.set-track .warmup + span:not(.warmup) {
+  margin-left: 8px;
+}
+
 .set-track i {
   flex: 1;
   height: 6px;
@@ -1783,6 +1824,11 @@ kbd {
   width: 16px;
   height: 16px;
   color: var(--ok);
+}
+
+.skip-warmup {
+  align-self: flex-start;
+  margin: 10px 8px 0;
 }
 
 .logged-line {
@@ -2059,6 +2105,10 @@ kbd {
   gap: 8px;
 }
 
+.dock-actions.two {
+  grid-template-columns: 1fr 1fr;
+}
+
 .dock-actions.three {
   grid-template-columns: 1fr 1fr 1fr;
 }
@@ -2265,6 +2315,15 @@ html.minmax-blank body {
 
   .rx-row label {
     grid-column: span 2;
+  }
+
+  .rx-row.warmup label {
+    grid-column: span 3;
+  }
+
+  .rx-title:is(*, :has(+ .rx-head)) {
+    display: block;
+    padding-inline: 12px;
   }
 
   .rx-row.rx-head,

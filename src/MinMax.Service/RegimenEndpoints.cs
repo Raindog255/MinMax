@@ -204,6 +204,7 @@ public static class RegimenEndpoints
                     RegimenDayId = copy.Id,
                     ExerciseId = item.ExerciseId,
                     SortOrder = copy.Exercises.Count,
+                    IsWarmup = item.IsWarmup,
                     TargetSets = item.TargetSets,
                     TargetReps = item.TargetReps,
                     TargetRepsMin = item.TargetRepsMin,
@@ -295,6 +296,7 @@ public static class RegimenEndpoints
                 RegimenDayId = dayId,
                 ExerciseId = request.ExerciseId,
                 SortOrder = day.Exercises.Count == 0 ? 0 : day.Exercises.Max(x => x.SortOrder) + 1,
+                IsWarmup = request.IsWarmup,
                 TargetSets = request.TargetSets,
                 TargetReps = request.TargetReps,
                 TargetRepsMin = request.TargetRepsMin,
@@ -308,6 +310,7 @@ public static class RegimenEndpoints
                 Notes = TrimOrNull(request.Notes)
             };
 
+            KeepWarmupLight(entity);
             db.RegimenExercises.Add(entity);
             await TouchRegimenAsync(db, regimenId, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
@@ -364,6 +367,7 @@ public static class RegimenEndpoints
             entity.TargetDistanceMeters = request.TargetDistanceMeters;
             entity.RestSeconds = request.RestSeconds;
             entity.Notes = TrimOrNull(request.Notes);
+            KeepWarmupLight(entity);
 
             await TouchRegimenAsync(db, regimenId, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
@@ -458,7 +462,8 @@ public static class RegimenEndpoints
                 day.Name,
                 day.Notes,
                 day.Exercises
-                    .OrderBy(exercise => exercise.SortOrder)
+                    .OrderByDescending(exercise => exercise.IsWarmup)
+                    .ThenBy(exercise => exercise.SortOrder)
                     .Select(exercise => new RegimenExerciseDto(
                         exercise.Id,
                         exercise.RegimenDayId,
@@ -476,7 +481,8 @@ public static class RegimenEndpoints
                         exercise.Notes,
                         exercise.Exercise.Kind,
                         exercise.TargetDurationSeconds,
-                        exercise.TargetDistanceMeters))
+                        exercise.TargetDistanceMeters,
+                        exercise.IsWarmup))
                     .ToList()))
             .ToList();
 
@@ -488,6 +494,16 @@ public static class RegimenEndpoints
             regimen.CreatedAt,
             regimen.UpdatedAt,
             days);
+    }
+
+    /// <summary>A warmup is checked off, so it only keeps targets you can follow along with.</summary>
+    private static void KeepWarmupLight(RegimenExercise item)
+    {
+        if (item.IsWarmup)
+        {
+            (item.TargetWeight, item.TargetRpe, item.TargetPercent1Rm) = (null, null, null);
+            (item.TargetDistanceMeters, item.RestSeconds) = (null, null);
+        }
     }
 
     private static async Task TouchRegimenAsync(WorkoutDbContext db, Guid regimenId, CancellationToken cancellationToken)

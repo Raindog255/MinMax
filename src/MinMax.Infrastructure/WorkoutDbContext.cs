@@ -107,6 +107,7 @@ public sealed class WorkoutDbContext : DbContext
         {
             prescription.ToTable("regimen_exercises");
             prescription.HasKey(item => item.Id);
+            prescription.Property(item => item.IsWarmup).HasDefaultValue(false);
             prescription.Property(item => item.TargetWeight).HasPrecision(8, 2);
             prescription.Property(item => item.TargetRpe).HasPrecision(4, 1);
             prescription.Property(item => item.TargetPercent1Rm).HasPrecision(5, 2);
@@ -146,6 +147,7 @@ public sealed class WorkoutDbContext : DbContext
         {
             set.ToTable("session_sets");
             set.HasKey(item => item.Id);
+            set.Property(item => item.IsWarmup).HasDefaultValue(false);
             set.Property(item => item.Weight).HasPrecision(8, 2);
             set.Property(item => item.Rpe).HasPrecision(4, 1);
             set.Property(item => item.Percent1Rm).HasPrecision(5, 2);

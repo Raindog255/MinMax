@@ -59,24 +59,35 @@ else
                                 }
                                 @if (_detail?.Id == session.Id)
                                 {
-                                    <dl>
-                                        @foreach (var exercise in _detail.Sets.GroupBy(item => item.RegimenExerciseId ?? item.ExerciseId))
+                                    @foreach (var section in _detail.Sets.GroupBy(item => item.IsWarmup))
+                                    {
+                                        if (_detail.Sets[0].IsWarmup)
                                         {
-                                            <div>
-                                                <dt>@exercise.First().ExerciseName</dt>
-                                                <dd>
-                                                    @foreach (var set in exercise.Where(item => item.Completed).OrderBy(item => item.SetIndex))
-                                                    {
-                                                        <span>@Performed(set)</span>
-                                                    }
-                                                    @if (Missed(exercise) is { Length: > 0 } missed)
-                                                    {
-                                                        <span class="quiet">@missed</span>
-                                                    }
-                                                </dd>
-                                            </div>
+                                            <h3 class="day-part">@(section.Key ? "Warmup" : "Exercises")</h3>
                                         }
-                                    </dl>
+                                        <dl>
+                                            @foreach (var exercise in section.GroupBy(RunOrder.KeyOf))
+                                            {
+                                                <div>
+                                                    <dt>@exercise.First().ExerciseName</dt>
+                                                    <dd>
+                                                        @foreach (var set in exercise.Where(item => item.Completed && !CheckedOff(item)).OrderBy(item => item.SetIndex))
+                                                        {
+                                                            <span>@Performed(set)</span>
+                                                        }
+                                                        @if (exercise.Count(CheckedOff) is > 0 and var ticked)
+                                                        {
+                                                            <span>@(ticked == 1 ? "1 set" : $"{ticked} sets") done</span>
+                                                        }
+                                                        @if (Missed(exercise) is { Length: > 0 } missed)
+                                                        {
+                                                            <span class="quiet">@missed</span>
+                                                        }
+                                                    </dd>
+                                                </div>
+                                            }
+                                        </dl>
+                                    }
                                     @if (!string.IsNullOrWhiteSpace(_detail.Notes))
                                     {
                                         <p>@_detail.Notes</p>
@@ -208,7 +219,7 @@ else
         {
             parts.Add(session.Status == "in_progress" ? "In progress" : "Stopped early");
         }
-        parts.Add(logged == session.SetCount ? $"{logged} {(logged == 1 ? "set" : "sets")}" : $"{logged} of {session.SetCount} sets");
+        parts.Add(session.SetCount == 0 ? "Warmup only" : logged == session.SetCount ? $"{logged} {(logged == 1 ? "set" : "sets")}" : $"{logged} of {session.SetCount} sets");
         if (session.CompletedAt is { } end)
         {
             var span = end - session.StartedAt;
@@ -229,6 +240,9 @@ else
         return string.Join(" · ", parts);
     }
 
+    /// <summary>A warmup set done without the timer, which has nothing to show but that it was done.</summary>
+    private static bool CheckedOff(SessionSetDto set) => set is { IsWarmup: true, Completed: true, DurationSeconds: null };
+
     private static string Missed(IEnumerable<SessionSetDto> sets)
     {
         var skipped = sets.Count(item => item.Skipped);
@@ -236,7 +250,7 @@ else
         return string.Join(", ", new[]
         {
             skipped > 0 ? $"{skipped} skipped" : null,
-            open > 0 ? $"{open} not logged" : null
+            open > 0 ? $"{open} not {(sets.First().IsWarmup ? "done" : "logged")}" : null
         }.OfType<string>());
     }
 

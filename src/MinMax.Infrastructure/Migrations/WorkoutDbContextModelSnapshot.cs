@@ -467,6 +467,11 @@ namespace MinMax.Infrastructure.Migrations
                     b.Property<Guid>("ExerciseId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsWarmup")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Notes")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -585,6 +590,11 @@ namespace MinMax.Infrastructure.Migrations
 
                     b.Property<int?>("HeartRate")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("IsWarmup")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<DateTimeOffset>("LoggedAt")
                         .HasColumnType("timestamp with time zone");

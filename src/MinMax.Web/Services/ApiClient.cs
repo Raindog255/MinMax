@@ -179,6 +179,13 @@ public sealed class ApiClient
         return await response.Content.ReadFromJsonAsync<SessionDetailDto>();
     }
 
+    public async Task<SessionDetailDto?> SkipWarmupAsync(Guid id)
+    {
+        var response = await PostAsync($"sessions/{id}/skip-warmup", new { });
+        await EnsureOkAsync(response);
+        return await response.Content.ReadFromJsonAsync<SessionDetailDto>();
+    }
+
     public async Task<SessionDetailDto?> CompleteSessionAsync(Guid id, CompleteSessionRequest? request = null)
     {
         var response = await PostAsync($"sessions/{id}/complete", request ?? new CompleteSessionRequest(null));

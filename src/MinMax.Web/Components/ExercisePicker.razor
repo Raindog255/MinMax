@@ -41,6 +41,9 @@
 
     [Parameter] public string Placeholder { get; set; } = "Add exercise";
 
+    /// <summary>Warmups take no weight, so new exercises are offered by reps or time alone.</summary>
+    [Parameter] public bool Warmup { get; set; }
+
     [Parameter] public EventCallback<ExerciseDto> OnPick { get; set; }
 
     [Parameter] public EventCallback<(string Name, string Kind)> OnCreate { get; set; }
@@ -81,11 +84,11 @@
         exercise.Kind switch { ExerciseKinds.Timed => "Timed", ExerciseKinds.Cardio => "Cardio", _ => null }
     }.Where(part => !string.IsNullOrEmpty(part)));
 
-    private static string NewKindLabel(string? kind) => kind switch
+    private string NewKindLabel(string? kind) => kind switch
     {
-        ExerciseKinds.Timed => "Time: holds, carries",
+        ExerciseKinds.Timed => Warmup ? "Time: stretches, holds" : "Time: holds, carries",
         ExerciseKinds.Cardio => "Cardio",
-        _ => "Weight and reps"
+        _ => Warmup ? "Reps" : "Weight and reps"
     };
 
     private void Open() => _open = true;

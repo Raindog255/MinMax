@@ -32,6 +32,27 @@ public static class TrainingPlan
     }
 }
 
+/// <summary>Which set the runner asks for next.</summary>
+public static class RunOrder
+{
+    public static bool IsOpen(SessionSetDto set) => !set.Completed && !set.Skipped;
+
+    /// <summary>Sets of one planned exercise share a key. The same exercise can also be in the warmup, as its own group.</summary>
+    public static (bool Warmup, Guid Id) KeyOf(SessionSetDto set) => (set.IsWarmup, set.RegimenExerciseId ?? set.ExerciseId);
+
+    /// <summary>
+    /// The chosen exercise until it's done, then the next open one. Once you're past the warmup, what's left of it
+    /// waits until the exercises are done, so it never cuts in between them.
+    /// </summary>
+    public static SessionSetDto? Next(IReadOnlyList<SessionSetDto> sets, (bool Warmup, Guid Id)? chosen)
+    {
+        var inWarmup = chosen?.Warmup ?? !sets.Any(item => !item.IsWarmup && !IsOpen(item));
+        return sets.FirstOrDefault(item => IsOpen(item) && KeyOf(item) == chosen)
+            ?? sets.FirstOrDefault(item => IsOpen(item) && item.IsWarmup == inWarmup)
+            ?? sets.FirstOrDefault(IsOpen);
+    }
+}
+
 /// <summary>What the runner fills in before you lift: today's previous set, then the plan, then last time.</summary>
 public static class SetPrefill
 {

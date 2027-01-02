@@ -1,5 +1,6 @@
 namespace MinMax.Application.Contracts;
 
+/// <summary>A workout in a list. Every count and total leaves warmup sets out.</summary>
 public sealed record SessionSummaryDto(
     Guid Id,
     Guid? RegimenDayId,
@@ -58,7 +59,8 @@ public sealed record SessionSetDto(
     decimal? DistanceMeters = null,
     int? HeartRate = null,
     int? TargetDurationSeconds = null,
-    decimal? TargetDistanceMeters = null);
+    decimal? TargetDistanceMeters = null,
+    bool IsWarmup = false);
 
 public sealed record StartSessionRequest(Guid RegimenDayId, string? Notes);
 
