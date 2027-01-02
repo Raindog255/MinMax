@@ -39,7 +39,7 @@ else if (_progress.Exercises.Count == 0)
 {
     <div class="empty">
         <h2>Nothing to chart yet</h2>
-        <p>Log a workout and your weights, reps and weekly volume show up here.</p>
+        <p>Log a workout and your weights, times and weekly totals show up here.</p>
         <a class="btn go" href="">Go to Train</a>
     </div>
 }
@@ -47,7 +47,7 @@ else
 {
     <section class="chart-block">
         <header>
-            <h2 id="lift-title">Lift</h2>
+            <h2 id="lift-title">Exercise</h2>
             <select aria-labelledby="lift-title" value="@_progress.SelectedExerciseId" @onchange="SelectExerciseAsync">
                 @foreach (var exercise in _progress.Exercises)
                 {
@@ -62,8 +62,24 @@ else
         else
         {
             <dl class="stat-row">
-                <div><dt>@(Weighted ? "Best set weight" : "Most reps in a workout")</dt><dd>@Best <small>@(Weighted ? Settings.Unit : "reps")</small></dd></div>
-                <div><dt>Change</dt><dd>@Change</dd></div>
+                @if (Mode == ExerciseKinds.Cardio)
+                {
+                    <div><dt>Total time</dt><dd>@SetText.Minutes(Trend.Sum(point => point.TotalSeconds))</dd></div>
+                    @if (HasDistance)
+                    {
+                        <div><dt>Distance</dt><dd>@PrescriptionText.Number(Distance.FromMeters(Trend.Sum(point => point.DistanceMeters), Settings.DistanceUnit)) <small>@Settings.DistanceUnit</small></dd></div>
+                    }
+                }
+                else if (Mode == ExerciseKinds.Timed)
+                {
+                    <div><dt>Longest set</dt><dd>@PrescriptionText.Duration(Trend.Max(point => point.LongestSeconds))</dd></div>
+                    <div><dt>Change</dt><dd>@TimeChange</dd></div>
+                }
+                else
+                {
+                    <div><dt>@(Weighted ? "Best set weight" : "Most reps in a workout")</dt><dd>@Best <small>@(Weighted ? Settings.Unit : "reps")</small></dd></div>
+                    <div><dt>Change</dt><dd>@Change</dd></div>
+                }
                 <div><dt>Workouts</dt><dd>@Trend.Count</dd></div>
             </dl>
             @if (Weighted)
@@ -71,10 +87,48 @@ else
                 <h3>Weight per workout, @Settings.Unit</h3>
                 <div class="chart"><canvas id="weight-chart" role="img" aria-label="@TrendSummary"></canvas></div>
             }
-            <h3>Total reps per workout</h3>
-            <div class="chart short"><canvas id="reps-chart" role="img" aria-label="Total reps per workout"></canvas></div>
+            @switch (Mode)
+            {
+                case ExerciseKinds.Timed:
+                    <h3>Longest set per workout</h3>
+                    <div class="chart"><canvas id="longest-chart" role="img" aria-label="Longest set per workout"></canvas></div>
+                    <h3>Total time per workout</h3>
+                    <div class="chart short"><canvas id="time-chart" role="img" aria-label="Total time per workout"></canvas></div>
+                    break;
+                case ExerciseKinds.Cardio:
+                    <h3>Minutes per workout</h3>
+                    <div class="chart short"><canvas id="minutes-chart" role="img" aria-label="Minutes per workout"></canvas></div>
+                    @if (HasDistance)
+                    {
+                        <h3>Distance per workout, @Settings.DistanceUnit</h3>
+                        <div class="chart short"><canvas id="distance-chart" role="img" aria-label="Distance per workout"></canvas></div>
+                        <h3>Average speed, @Distance.SpeedUnit(Settings.DistanceUnit)</h3>
+                        <div class="chart"><canvas id="speed-chart" role="img" aria-label="Average speed per workout"></canvas></div>
+                    }
+                    @if (HasHeartRate)
+                    {
+                        <h3>Average heart rate, bpm</h3>
+                        <div class="chart"><canvas id="heart-chart" role="img" aria-label="Average heart rate per workout"></canvas></div>
+                    }
+                    break;
+                default:
+                    <h3>Total reps per workout</h3>
+                    <div class="chart short"><canvas id="reps-chart" role="img" aria-label="Total reps per workout"></canvas></div>
+                    break;
+            }
         }
     </section>
+
+    @if (HasCardio)
+    {
+        <section class="chart-block">
+            <header>
+                <h2>Weekly cardio</h2>
+            </header>
+            <p>Minutes across all cardio exercises.</p>
+            <div class="chart"><canvas id="cardio-chart" role="img" aria-label="@CardioSummary"></canvas></div>
+        </section>
+    }
 
     <section class="chart-block">
         <header>
@@ -86,7 +140,7 @@ else
         }
         else
         {
-            <p>Weight × reps added up across all sets, in @Settings.Unit. Bodyweight sets don't add volume.</p>
+            <p>Weight × reps added up across all sets, in @Settings.Unit. Bodyweight sets, timed sets and cardio don't add volume.</p>
             <div class="chart"><canvas id="volume-chart" role="img" aria-label="@VolumeSummary"></canvas></div>
         }
     </section>
@@ -109,6 +163,27 @@ else
 
     private bool Weighted => Trend.Any(point => point.MaxWeight is > 0);
 
+    /// <summary>Which charts fit. Goes by what was logged, so an exercise switched to timed still charts its old reps.</summary>
+    private string Mode => Trend.All(point => point.TotalSeconds == 0) ? ExerciseKinds.Strength
+        : _progress!.Exercises.FirstOrDefault(item => item.Id == _progress.SelectedExerciseId)?.Kind == ExerciseKinds.Cardio ? ExerciseKinds.Cardio
+        : ExerciseKinds.Timed;
+
+    private bool HasDistance => Trend.Any(point => point.DistanceMeters > 0);
+
+    private bool HasHeartRate => Trend.Any(point => point.AvgHeartRate is not null);
+
+    private bool HasCardio => _progress!.SessionVolume.Any(point => point.CardioSeconds > 0);
+
+    private string TimeChange
+    {
+        get
+        {
+            var times = Trend.Select(point => point.LongestSeconds).OfType<int>().ToList();
+            var delta = times[^1] - times[0];
+            return times.Count < 2 ? "–" : delta == 0 ? "0" : $"{(delta > 0 ? "+" : "−")}{PrescriptionText.Duration(Math.Abs(delta))}";
+        }
+    }
+
     private IEnumerable<decimal> Measures => Trend.Select(point => Weighted ? point.MaxWeight ?? 0 : point.TotalReps);
 
     private string Best => PrescriptionText.Number(Measures.Max());
@@ -130,6 +205,9 @@ else
 
     private string VolumeSummary =>
         "Weekly volume: " + string.Join(", ", Weeks.Select(week => $"week of {week.Key:MMM d}, {week.Sum(point => point.Volume):N0}"));
+
+    private string CardioSummary =>
+        "Weekly cardio: " + string.Join(", ", Weeks.Select(week => $"week of {week.Key:MMM d}, {week.Sum(point => point.CardioSeconds) / 60} minutes"));
 
     protected override Task OnInitializedAsync() => ReloadAsync();
 
@@ -201,8 +279,16 @@ else
                 ], Settings.Unit));
             }
 
-            await Charts.RenderAsync("reps-chart", new ChartSpec("bar", labels,
-                [new ChartSeries("Reps", Trend.Select(point => (decimal?)point.TotalReps).ToList(), "--line-strong")], "reps"));
+            await RenderWorkAsync(labels);
+        }
+
+        if (HasCardio)
+        {
+            var weeks = FilledWeeks();
+            await Charts.RenderAsync("cardio-chart", new ChartSpec("bar", weeks.Select(week => week.ToString("MMM d")).ToList(),
+                [new ChartSeries("Cardio", weeks.Select(week => Minutes(_progress!.SessionVolume
+                    .Where(point => WeekOf(point.Date.ToLocalTime().Date) == week)
+                    .Sum(point => point.CardioSeconds))).ToList(), "--plate-4")], "min"));
         }
 
         if (_progress!.SessionVolume.Count > 0)
@@ -218,6 +304,49 @@ else
             await Charts.RenderAsync("volume-chart", new ChartSpec("bar", weeks.Select(week => week.ToString("MMM d")).ToList(), series, Settings.Unit, Stacked: true));
         }
     }
+
+    private async Task RenderWorkAsync(List<string> labels)
+    {
+        switch (Mode)
+        {
+            case ExerciseKinds.Timed:
+                await Charts.RenderAsync("longest-chart", new ChartSpec("line", labels,
+                    [new ChartSeries("Longest set", Trend.Select(point => (decimal?)point.LongestSeconds).ToList(), "--rest")], Clock: true));
+                await Charts.RenderAsync("time-chart", new ChartSpec("bar", labels,
+                    [new ChartSeries("Total", Trend.Select(point => (decimal?)point.TotalSeconds).ToList(), "--line-strong")], Clock: true));
+                break;
+            case ExerciseKinds.Cardio:
+                await Charts.RenderAsync("minutes-chart", new ChartSpec("bar", labels,
+                    [new ChartSeries("Time", Trend.Select(point => Minutes(point.TotalSeconds)).ToList(), "--line-strong")], "min"));
+                if (HasDistance)
+                {
+                    var unit = Settings.DistanceUnit;
+                    await Charts.RenderAsync("distance-chart", new ChartSpec("bar", labels,
+                        [new ChartSeries("Distance", Trend.Select(point => Distance.FromMeters(point.DistanceMeters, unit)).ToList(), "--line-strong")], unit));
+                    await Charts.RenderAsync("speed-chart", new ChartSpec("line", labels,
+                    [
+                        new ChartSeries(
+                            "Speed",
+                            Trend.Select(point => Distance.Speed(point.DistanceMeters, point.SecondsWithDistance, unit)).ToList(),
+                            "--rest",
+                            Notes: Trend.Select(point => Distance.Pace(point.DistanceMeters, point.SecondsWithDistance, unit)).ToList())
+                    ], Distance.SpeedUnit(unit)));
+                }
+
+                if (HasHeartRate)
+                {
+                    await Charts.RenderAsync("heart-chart", new ChartSpec("line", labels,
+                        [new ChartSeries("Heart rate", Trend.Select(point => (decimal?)point.AvgHeartRate).ToList(), "--plate-3")], "bpm"));
+                }
+                break;
+            default:
+                await Charts.RenderAsync("reps-chart", new ChartSpec("bar", labels,
+                    [new ChartSeries("Reps", Trend.Select(point => (decimal?)point.TotalReps).ToList(), "--line-strong")], "reps"));
+                break;
+        }
+    }
+
+    private static decimal? Minutes(int seconds) => decimal.Round(seconds / 60m, 1);
 
     // Weeks off show as gaps instead of disappearing from the axis.
     private List<DateTime> FilledWeeks()

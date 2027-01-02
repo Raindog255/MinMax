@@ -1729,6 +1729,15 @@ kbd {
   white-space: nowrap;
 }
 
+.ledger.wraps td {
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.ledger.wraps button {
+  text-align: left;
+}
+
 .ledger thead th {
   height: 28px;
   border: 0;
@@ -1861,6 +1870,47 @@ kbd {
 
 .rest-face .btn:hover {
   background: rgb(255 255 255 / 0.14);
+}
+
+.work-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1 0 auto;
+  justify-content: center;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--surface-2);
+  text-align: center;
+}
+
+.work-face h2 {
+  font-size: 1.375rem;
+}
+
+.work-face p {
+  color: var(--ink-2);
+  font-size: 1.125rem;
+}
+
+.work-face .rest-bar {
+  background: var(--line-strong);
+}
+
+.work-face .rest-bar i {
+  background: var(--go);
+}
+
+.work-face.past :is(.rest-digits, p:last-child) {
+  color: var(--go);
+}
+
+.rest-digits.long {
+  font-size: min(36vw, 24dvh, 11rem);
+}
+
+.rest-digits.hours {
+  font-size: min(26vw, 24dvh, 8rem);
 }
 
 .up-next {
@@ -2013,6 +2063,10 @@ kbd {
   grid-template-columns: 1fr 1fr 1fr;
 }
 
+.dock-actions.timed {
+  grid-template-columns: 64px 1fr 1fr;
+}
+
 .dock-actions .btn {
   min-height: 60px;
   padding-inline: 8px;
@@ -2127,6 +2181,14 @@ kbd {
   line-height: 1;
 }
 
+.blank-digits.long {
+  font-size: min(36vw, 13rem);
+}
+
+.blank-digits.hours {
+  font-size: min(26vw, 10rem);
+}
+
 .blank-digits.lit {
   color: var(--go);
 }
@@ -2206,6 +2268,7 @@ html.minmax-blank body {
   }
 
   .rx-row.rx-head,
+  .rx-blank,
   .grip {
     display: none;
   }
@@ -2545,7 +2608,16 @@ html.minmax-blank body {
     font-size: min(38vw, 18dvh);
   }
 
-  .rest-face {
+  .rest-digits.long {
+    font-size: min(36vw, 18dvh);
+  }
+
+  .rest-digits.hours {
+    font-size: min(26vw, 18dvh);
+  }
+
+  .rest-face,
+  .work-face {
     padding: 10px 14px;
   }
 
@@ -2571,8 +2643,8 @@ html.minmax-blank body {
     padding-inline: 4px;
   }
 
-  .rest-digits {
-    font-size: 13dvh;
+  .rest-digits:is(*, .long, .hours) {
+    font-size: min(26vw, 13dvh);
   }
 
   .rest-bar {

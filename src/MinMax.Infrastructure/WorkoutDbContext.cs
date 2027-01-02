@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MinMax.Application;
+using MinMax.Application.Contracts;
 using MinMax.Infrastructure.Entities;
 
 namespace MinMax.Infrastructure;
@@ -40,6 +41,7 @@ public sealed class WorkoutDbContext : DbContext
             exercise.ToTable("exercises");
             exercise.HasKey(item => item.Id);
             exercise.Property(item => item.Name).HasMaxLength(200).IsRequired();
+            exercise.Property(item => item.Kind).HasMaxLength(16).IsRequired().HasDefaultValue(ExerciseKinds.Strength);
             exercise.Property(item => item.Notes).HasMaxLength(2000);
             // Legacy coarse label for charts/filters; heatmap scoring uses exercise_muscles.
             exercise.Property(item => item.MuscleGroup).HasMaxLength(100);
@@ -108,6 +110,7 @@ public sealed class WorkoutDbContext : DbContext
             prescription.Property(item => item.TargetWeight).HasPrecision(8, 2);
             prescription.Property(item => item.TargetRpe).HasPrecision(4, 1);
             prescription.Property(item => item.TargetPercent1Rm).HasPrecision(5, 2);
+            prescription.Property(item => item.TargetDistanceMeters).HasPrecision(10, 2);
             prescription.Property(item => item.Notes).HasMaxLength(2000);
             prescription.HasIndex(item => new { item.RegimenDayId, item.SortOrder });
             prescription.HasOne(item => item.Exercise)
@@ -146,6 +149,7 @@ public sealed class WorkoutDbContext : DbContext
             set.Property(item => item.Weight).HasPrecision(8, 2);
             set.Property(item => item.Rpe).HasPrecision(4, 1);
             set.Property(item => item.Percent1Rm).HasPrecision(5, 2);
+            set.Property(item => item.DistanceMeters).HasPrecision(10, 2);
             set.HasIndex(item => new { item.SessionId, item.ExerciseId, item.SetIndex });
             set.HasOne(item => item.Exercise)
                 .WithMany(exercise => exercise.SessionSets)
@@ -168,6 +172,11 @@ public sealed class WorkoutDbContext : DbContext
                 {
                     Key = "weight_unit",
                     Value = Preferences.DefaultWeightUnit
+                },
+                new AppSetting
+                {
+                    Key = Preferences.SettingDistanceUnit,
+                    Value = Preferences.DefaultDistanceUnit
                 },
                 new AppSetting
                 {

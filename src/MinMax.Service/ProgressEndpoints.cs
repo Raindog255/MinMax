@@ -54,7 +54,8 @@ public static class ProgressEndpoints
                         session.StartedAt,
                         label,
                         decimal.Round(volume, 2),
-                        completed.Count);
+                        completed.Count,
+                        completed.Where(set => set.Exercise.Kind == ExerciseKinds.Cardio).Sum(set => set.DurationSeconds ?? 0));
                 })
                 .Where(point => point.CompletedSets > 0 || point.Volume > 0)
                 .ToList();
@@ -66,7 +67,7 @@ public static class ProgressEndpoints
                 .Select(group =>
                 {
                     var exercise = group.First().Exercise;
-                    return new ProgressExerciseOptionDto(exercise.Id, exercise.Name, exercise.MuscleGroup);
+                    return new ProgressExerciseOptionDto(exercise.Id, exercise.Name, exercise.MuscleGroup, exercise.Kind);
                 })
                 .OrderBy(item => item.Name)
                 .ToList();
@@ -85,14 +86,14 @@ public static class ProgressEndpoints
                     {
                         var sets = session.Sets
                             .Where(set => set.ExerciseId == selected && set.Completed && !set.Skipped)
-                            .Select(set => (set.Reps, set.Weight))
                             .ToList();
                         if (sets.Count == 0)
                         {
                             return null;
                         }
 
-                        var agg = ProgressAnalytics.AggregateExerciseSession(sets);
+                        var agg = ProgressAnalytics.AggregateExerciseSession(sets.Select(set => (set.Reps, set.Weight)));
+                        var timed = ProgressAnalytics.AggregateTimedSession(sets.Select(set => (set.DurationSeconds, set.DistanceMeters, set.HeartRate)));
                         return new ExerciseTrendPointDto(
                             session.Id,
                             session.StartedAt,
@@ -100,7 +101,12 @@ public static class ProgressEndpoints
                             agg.AvgWeight,
                             agg.TotalReps,
                             agg.CompletedSets,
-                            agg.Volume);
+                            agg.Volume,
+                            timed.LongestSeconds,
+                            timed.TotalSeconds,
+                            timed.DistanceMeters,
+                            timed.SecondsWithDistance,
+                            timed.AvgHeartRate);
                     })
                     .Where(point => point is not null)
                     .Cast<ExerciseTrendPointDto>()
@@ -165,7 +171,8 @@ public static class ProgressEndpoints
                     continue;
                 }
 
-                var stimulus = MuscleHeatAnalytics.SetStimulus(set.Reps, set.Weight, set.Rpe, set.Percent1Rm);
+                var stimulus = MuscleHeatAnalytics.SetStimulus(
+                    set.Reps, set.Weight, set.Rpe, set.Percent1Rm, set.DurationSeconds, set.Exercise.Kind == ExerciseKinds.Cardio);
                 if (stimulus <= 0)
                 {
                     continue;

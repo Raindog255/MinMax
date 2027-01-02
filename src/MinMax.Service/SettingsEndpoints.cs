@@ -31,6 +31,17 @@ public static class SettingsEndpoints
                 settings[Preferences.SettingWeightUnit].Value = unit;
             }
 
+            if (!string.IsNullOrWhiteSpace(request.DistanceUnit))
+            {
+                var unit = request.DistanceUnit.Trim().ToLowerInvariant();
+                if (unit is not (Distance.Miles or Distance.Kilometers))
+                {
+                    return Results.BadRequest(new { error = "DistanceUnit must be mi or km." });
+                }
+
+                settings[Preferences.SettingDistanceUnit].Value = unit;
+            }
+
             if (!string.IsNullOrWhiteSpace(request.RestEndCue))
             {
                 var cue = request.RestEndCue.Trim().ToLowerInvariant();
@@ -72,6 +83,7 @@ public static class SettingsEndpoints
         }
 
         await Ensure(Preferences.SettingWeightUnit, Preferences.DefaultWeightUnit);
+        await Ensure(Preferences.SettingDistanceUnit, Preferences.DefaultDistanceUnit);
         await Ensure(Preferences.SettingRestEndCue, Preferences.DefaultRestEndCue);
         await Ensure(Preferences.SettingFlatBlankMode, Preferences.DefaultFlatBlankMode ? "true" : "false");
         return settings;
@@ -86,5 +98,8 @@ public static class SettingsEndpoints
                 ? cue.Value
                 : Preferences.DefaultRestEndCue,
             settings.TryGetValue(Preferences.SettingFlatBlankMode, out var flat)
-                && !string.Equals(flat.Value, "false", StringComparison.OrdinalIgnoreCase));
+                && !string.Equals(flat.Value, "false", StringComparison.OrdinalIgnoreCase),
+            settings.TryGetValue(Preferences.SettingDistanceUnit, out var distance)
+                ? distance.Value
+                : Preferences.DefaultDistanceUnit);
 }

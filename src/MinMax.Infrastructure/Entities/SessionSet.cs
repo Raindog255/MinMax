@@ -26,6 +26,13 @@ public sealed class SessionSet
 
     public decimal? Percent1Rm { get; set; }
 
+    public int? DurationSeconds { get; set; }
+
+    public decimal? DistanceMeters { get; set; }
+
+    /// <summary>Average over the set, in beats per minute.</summary>
+    public int? HeartRate { get; set; }
+
     public bool Completed { get; set; }
 
     public bool Skipped { get; set; }

@@ -27,6 +27,7 @@ public static class SessionEndpoints
             var items = await query
                 .Include(item => item.RegimenDay)!.ThenInclude(day => day!.Regimen)
                 .Include(item => item.Sets)
+                    .ThenInclude(set => set.Exercise)
                 .OrderByDescending(item => item.StartedAt)
                 .Take(take)
                 .ToListAsync(cancellationToken);
@@ -120,6 +121,8 @@ public static class SessionEndpoints
 
             foreach (var prescription in day.Exercises.OrderBy(item => item.SortOrder))
             {
+                // An exercise switched from reps to time keeps its old targets, which no longer apply.
+                var kind = prescription.Exercise.Kind;
                 for (var setIndex = 1; setIndex <= prescription.TargetSets; setIndex++)
                 {
                     session.Sets.Add(new SessionSet
@@ -129,8 +132,8 @@ public static class SessionEndpoints
                         ExerciseId = prescription.ExerciseId,
                         RegimenExerciseId = prescription.Id,
                         SetIndex = setIndex,
-                        Weight = prescription.TargetWeight,
-                        Reps = prescription.TargetReps ?? prescription.TargetRepsMin,
+                        Weight = kind == ExerciseKinds.Cardio ? null : prescription.TargetWeight,
+                        Reps = kind == ExerciseKinds.Strength ? prescription.TargetReps ?? prescription.TargetRepsMin : null,
                         Completed = false,
                         Skipped = false,
                         LoggedAt = now
@@ -179,6 +182,11 @@ public static class SessionEndpoints
                 return Results.BadRequest(new { error = "A set cannot be both completed and skipped." });
             }
 
+            if (WorkLimits.Problem(request.DurationSeconds, request.DistanceMeters, request.HeartRate) is { } problem)
+            {
+                return Results.BadRequest(new { error = problem });
+            }
+
             // Correcting a logged set must not move it in time: heat and history depend on when it was done.
             var isCorrection = set.Completed && request.Completed;
 
@@ -186,6 +194,9 @@ public static class SessionEndpoints
             set.Weight = request.Weight;
             set.Rpe = request.Rpe;
             set.Percent1Rm = request.Percent1Rm;
+            set.DurationSeconds = request.DurationSeconds;
+            set.DistanceMeters = request.DistanceMeters;
+            set.HeartRate = request.HeartRate;
             set.Completed = request.Completed;
             set.Skipped = request.Skipped;
             set.RestTakenSeconds = request.RestTakenSeconds;
@@ -314,8 +325,11 @@ public static class SessionEndpoints
                 .ThenInclude(set => set.RegimenExercise)
             .FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
 
-    private static SessionSummaryDto ToSummary(Session session) =>
-        new(
+    private static SessionSummaryDto ToSummary(Session session)
+    {
+        var logged = session.Sets.Where(item => item.Completed && !item.Skipped).ToList();
+        var cardio = logged.Where(item => item.Exercise.Kind == ExerciseKinds.Cardio).ToList();
+        return new SessionSummaryDto(
             session.Id,
             session.RegimenDayId,
             session.RegimenDay?.Name ?? session.RegimenDayName,
@@ -328,8 +342,10 @@ public static class SessionEndpoints
             session.Sets.Count,
             session.Sets.Count(item => item.Completed || item.Skipped),
             session.Sets.Count(item => item.Skipped),
-            session.Sets.Where(item => item.Completed && !item.Skipped)
-                .Sum(item => ProgressAnalytics.SetVolume(item.Reps, item.Weight)));
+            logged.Sum(item => ProgressAnalytics.SetVolume(item.Reps, item.Weight)),
+            cardio.Sum(item => item.DurationSeconds ?? 0),
+            cardio.Sum(item => item.DistanceMeters ?? 0));
+    }
 
     private static SessionDetailDto ToDetail(Session session)
     {
@@ -363,6 +379,11 @@ public static class SessionEndpoints
     {
         var rx = set.RegimenExercise;
         var rest = rx?.RestSeconds ?? set.Exercise.DefaultRestSeconds;
+        var kind = set.Exercise.Kind;
+        var lifting = kind == ExerciseKinds.Strength ? rx : null;
+        var loaded = kind == ExerciseKinds.Cardio ? null : rx;
+        var timed = kind == ExerciseKinds.Strength ? null : rx;
+        var cardio = kind == ExerciseKinds.Cardio ? rx : null;
         return new SessionSetDto(
             set.Id,
             set.SessionId,
@@ -378,14 +399,20 @@ public static class SessionEndpoints
             set.Skipped,
             set.RestTakenSeconds,
             rest,
-            rx?.TargetReps,
-            rx?.TargetRepsMin,
-            rx?.TargetRepsMax,
-            rx?.TargetWeight,
+            lifting?.TargetReps,
+            lifting?.TargetRepsMin,
+            lifting?.TargetRepsMax,
+            loaded?.TargetWeight,
             rx?.TargetRpe,
-            rx?.TargetPercent1Rm,
+            lifting?.TargetPercent1Rm,
             set.LoggedAt,
-            rx?.Notes);
+            rx?.Notes,
+            kind,
+            set.DurationSeconds,
+            set.DistanceMeters,
+            set.HeartRate,
+            timed?.TargetDurationSeconds,
+            cardio?.TargetDistanceMeters);
     }
 
     private static string? TrimOrNull(string? value) =>

@@ -92,6 +92,22 @@ $exerciseNames = @(
             (New-Muscle "glutes" "secondary" 0.5),
             (New-Muscle "lower-back" "secondary" 0.35)
         )
+    },
+    @{
+        name = "Plank"; kind = "timed"; rest = 60; muscle = "Core"
+        muscles = @(
+            (New-Muscle "abs" "primary" 1.0),
+            (New-Muscle "obliques" "secondary" 0.5)
+        )
+    },
+    @{
+        name = "Stationary Bike"; kind = "cardio"; rest = $null; muscle = "Cardio"
+        muscles = @(
+            (New-Muscle "quads" "primary" 1.0),
+            (New-Muscle "glutes" "secondary" 0.5),
+            (New-Muscle "hamstrings" "secondary" 0.35),
+            (New-Muscle "calves" "secondary" 0.35)
+        )
     }
 )
 
@@ -110,6 +126,7 @@ foreach ($spec in $exerciseNames) {
     }
     $created = Invoke-Api Post "/exercises" @{
         name = $spec.name
+        kind = $spec.kind
         defaultRestSeconds = $spec.rest
         muscleGroup = $spec.muscle
         muscles = $spec.muscles
@@ -143,6 +160,8 @@ function Add-Day($Name, $Prescriptions) {
             exerciseId = $ex.id
             targetSets = $rx.sets
             targetReps = $rx.reps
+            targetDurationSeconds = $rx.seconds
+            targetDistanceMeters = $rx.meters
             targetWeight = $rx.weight
             targetRpe = $rx.rpe
             targetPercent1Rm = $rx.pct
@@ -163,7 +182,9 @@ Add-Day "Pull A" @(
 )
 Add-Day "Legs A" @(
     @{ exercise = "Back Squat"; sets = 4; reps = 5; weight = 185; rpe = 8; pct = 80; rest = 150 },
-    @{ exercise = "Romanian Deadlift"; sets = 3; reps = 8; weight = 155; rpe = 7.5; pct = 70; rest = 120 }
+    @{ exercise = "Romanian Deadlift"; sets = 3; reps = 8; weight = 155; rpe = 7.5; pct = 70; rest = 120 },
+    @{ exercise = "Plank"; sets = 3; seconds = 45; rpe = 8; rest = 60 },
+    @{ exercise = "Stationary Bike"; sets = 1; seconds = 1200; meters = 8000; rpe = 6 }
 )
 
 $final = Invoke-Api Get "/regimens/$($regimen.id)"

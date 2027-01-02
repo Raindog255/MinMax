@@ -48,7 +48,7 @@ else
                         <button class="row-button" type="button" aria-label="@($"Edit {item.Name}")" @onclick="() => EditAsync(item)">
                             <strong>@item.Name</strong>
                             <span>@Muscles(item)</span>
-                            <span class="row-end">@(item.DefaultRestSeconds is null ? null : $"{PrescriptionText.Rest(item.DefaultRestSeconds)} rest")</span>
+                            <span class="row-end">@RowEnd(item)</span>
                             <Icon Name="right" />
                         </button>
                     </li>
@@ -67,6 +67,26 @@ else
             <span>Name</span>
             <input id="exercise-name" type="text" maxlength="200" autocomplete="off" @bind="_form.Name" />
         </label>
+
+        <fieldset class="field">
+            <legend>Measured in</legend>
+            <div class="segmented">
+                @foreach (var (kind, label) in Kinds)
+                {
+                    <button type="button" aria-pressed="@(_form.Kind == kind ? "true" : "false")" @onclick="() => _form.Kind = kind">@label</button>
+                }
+            </div>
+            <p>@(_form.Kind switch
+            {
+                ExerciseKinds.Timed => "For planks, hangs and carries. The workout screen times each set, with weight if you use any.",
+                ExerciseKinds.Cardio => "The workout screen times it and takes distance, heart rate and effort if you have them.",
+                _ => "Each set records weight and reps."
+            })
+            @if (_form.Id is not null && _form.Kind != _form.SavedKind)
+            {
+                <strong>Sets you already logged stay as they are. Regimens that use it will need a new target.</strong>
+            }</p>
+        </fieldset>
 
         <label class="field">
             <span>Main muscle</span>
@@ -146,6 +166,13 @@ else
     private const decimal PrimaryActivation = 1m;
     private const decimal SecondaryActivation = 0.35m;
 
+    private static readonly (string Kind, string Label)[] Kinds =
+    [
+        (ExerciseKinds.Strength, "Weight and reps"),
+        (ExerciseKinds.Timed, "Time"),
+        (ExerciseKinds.Cardio, "Cardio")
+    ];
+
     private List<ExerciseDto>? _items;
     private List<MuscleGroupDto> _muscles = [];
     private ExerciseForm _form = new();
@@ -158,6 +185,7 @@ else
     private IEnumerable<IGrouping<string, ExerciseDto>> Groups => _items!
         .Where(item => _query.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word =>
             item.Name.Contains(word, StringComparison.OrdinalIgnoreCase)
+            || item.Kind.Contains(word, StringComparison.OrdinalIgnoreCase)
             || GroupOf(item).Contains(word, StringComparison.OrdinalIgnoreCase)
             || item.Muscles.Any(muscle => muscle.Name.Contains(word, StringComparison.OrdinalIgnoreCase))))
         .OrderBy(item => item.Name)
@@ -200,6 +228,8 @@ else
             {
                 Id = item.Id,
                 Name = item.Name,
+                Kind = item.Kind,
+                SavedKind = item.Kind,
                 Notes = item.Notes,
                 Group = item.MuscleGroup,
                 Rest = PrescriptionText.Rest(item.DefaultRestSeconds),
@@ -273,11 +303,11 @@ else
         {
             if (_form.Id is Guid id)
             {
-                await Api.UpdateExerciseAsync(id, new UpdateExerciseRequest(_form.Name.Trim(), _form.Notes, rest, Group, muscles));
+                await Api.UpdateExerciseAsync(id, new UpdateExerciseRequest(_form.Name.Trim(), _form.Notes, rest, Group, muscles, _form.Kind));
             }
             else
             {
-                await Api.CreateExerciseAsync(new CreateExerciseRequest(_form.Name.Trim(), _form.Notes, rest, Group, muscles));
+                await Api.CreateExerciseAsync(new CreateExerciseRequest(_form.Name.Trim(), _form.Notes, rest, Group, muscles, _form.Kind));
             }
 
             await CloseAsync();
@@ -327,6 +357,12 @@ else
         : item.Muscles.FirstOrDefault(muscle => muscle.Role == "primary")?.CoarseBucket is { } bucket ? Title(bucket)
         : Ungrouped;
 
+    private static string RowEnd(ExerciseDto item) => string.Join(" · ", new[]
+    {
+        item.Kind switch { ExerciseKinds.Timed => "Timed", ExerciseKinds.Cardio => "Cardio", _ => null },
+        item.DefaultRestSeconds is null ? null : $"{PrescriptionText.Rest(item.DefaultRestSeconds)} rest"
+    }.OfType<string>());
+
     private static string Muscles(ExerciseDto item) => item.Muscles.Count == 0
         ? "Not on the heatmap"
         : string.Join(", ", item.Muscles.OrderBy(muscle => muscle.Role != "primary").Select(muscle => muscle.Name));
@@ -340,6 +376,10 @@ else
         public Guid? Id { get; init; }
 
         public string Name { get; set; } = string.Empty;
+
+        public string Kind { get; set; } = ExerciseKinds.Strength;
+
+        public string? SavedKind { get; init; }
 
         public string? Notes { get; set; }
 

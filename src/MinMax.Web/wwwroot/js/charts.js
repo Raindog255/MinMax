@@ -38,6 +38,8 @@ window.minmaxCharts = (function () {
     const line = token("--line");
     const font = { family: "Archivo, system-ui, sans-serif", size: 12 };
     const stacked = !!spec.stacked;
+    const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
+    const text = (value) => spec.clock ? clock(value) : `${Number(value).toLocaleString()}${spec.unit ? " " + spec.unit : ""}`;
 
     charts[canvasId] = new Chart(canvas, {
       type: spec.type,
@@ -47,6 +49,7 @@ window.minmaxCharts = (function () {
           const color = token(series.color);
           return {
             label: series.label,
+            notes: series.notes,
             data: series.data,
             borderColor: color,
             backgroundColor: color,
@@ -78,7 +81,10 @@ window.minmaxCharts = (function () {
             bodyFont: font,
             filter: (item) => item.raw !== null && item.raw !== 0,
             callbacks: {
-              label: (item) => `${item.dataset.label}: ${Number(item.raw).toLocaleString()}${spec.unit ? " " + spec.unit : ""}`
+              label: (item) => {
+                const note = item.dataset.notes?.[item.dataIndex];
+                return `${item.dataset.label}: ${text(item.raw)}${note ? ` (${note})` : ""}`;
+              }
             }
           }
         },
@@ -93,7 +99,7 @@ window.minmaxCharts = (function () {
             stacked,
             beginAtZero: spec.type === "bar",
             grace: spec.type === "line" ? "10%" : 0,
-            ticks: { color: ink, font, maxTicksLimit: 6, precision: 0 },
+            ticks: { color: ink, font, maxTicksLimit: 6, precision: 0, ...(spec.clock ? { callback: clock } : {}) },
             grid: { color: line },
             border: { display: false }
           }

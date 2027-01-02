@@ -139,6 +139,140 @@ public sealed class SessionApiTests : IDisposable
         Assert.Equal(logged.Sets[0].LoggedAt, rated.Sets[0].LoggedAt);
     }
 
+    [Fact]
+    public async Task Timed_and_cardio_sets_carry_their_targets_and_what_was_logged()
+    {
+        var household = await _api.HouseholdAsync();
+        var plan = await TimedPlanAsync(household);
+        var session = await StartAsync(household, new Plan(plan.DayId, plan.BikeId));
+        var hang = session.Sets.Single(set => set.ExerciseId == plan.HangId);
+        var ride = session.Sets.Single(set => set.ExerciseId == plan.BikeId);
+
+        Assert.Equal((ExerciseKinds.Timed, 45, null), (hang.ExerciseKind, hang.TargetDurationSeconds, hang.DurationSeconds));
+        Assert.Equal((ExerciseKinds.Cardio, 1200, 8000m), (ride.ExerciseKind, ride.TargetDurationSeconds, ride.TargetDistanceMeters));
+
+        await LogAsync(household, session, hang, Work(seconds: 52));
+        await LogAsync(household, session, ride, Work(seconds: 1230, meters: 8100m, heartRate: 141, rpe: 6m));
+        var done = await Read<SessionDetailDto>(await household.PostAsJsonAsync($"/sessions/{session.Id}/complete", new CompleteSessionRequest(null)));
+
+        var logged = done.Sets.Single(set => set.Id == ride.Id);
+        Assert.Equal((1230, 8100m, 141, 6m), (logged.DurationSeconds, logged.DistanceMeters, logged.HeartRate, logged.Rpe));
+        Assert.Equal(52, done.Sets.Single(set => set.Id == hang.Id).DurationSeconds);
+
+        // A hold isn't cardio, so only the ride counts toward the totals.
+        var summary = Assert.Single((await household.GetFromJsonAsync<List<SessionSummaryDto>>("/sessions"))!);
+        Assert.Equal((1230, 8100m, 0m), (summary.CardioSeconds, summary.CardioMeters, summary.Volume));
+
+        var progress = (await household.GetFromJsonAsync<ProgressDto>($"/progress?exerciseId={plan.BikeId}"))!;
+        Assert.Equal(1230, Assert.Single(progress.SessionVolume).CardioSeconds);
+        var point = Assert.Single(progress.ExerciseTrend);
+        Assert.Equal((1230, 8100m, 141), (point.TotalSeconds, point.DistanceMeters, point.AvgHeartRate));
+
+        var heat = (await household.GetFromJsonAsync<MuscleHeatDto>("/progress/muscle-heat"))!;
+        Assert.Equal((double)MuscleHeatAnalytics.CardioStimulus(1230, 6m), heat.Regions.Single(item => item.Slug == "quads").Heat, tolerance: 1d);
+        Assert.Equal((double)MuscleHeatAnalytics.SetStimulus(null, null, null, null, 52), heat.Regions.Single(item => item.Slug == "forearms").Heat, tolerance: 1d);
+    }
+
+    [Theory]
+    [InlineData(0, null, null)]
+    [InlineData(90000, null, null)]
+    [InlineData(600, -5.0, null)]
+    [InlineData(600, null, 20)]
+    [InlineData(600, null, 300)]
+    public async Task Impossible_times_distances_and_heart_rates_are_rejected(int seconds, double? meters, int? heartRate)
+    {
+        var household = await _api.HouseholdAsync();
+        var plan = await TimedPlanAsync(household);
+        var session = await StartAsync(household, new Plan(plan.DayId, plan.BikeId));
+
+        var response = await household.PutAsJsonAsync(
+            $"/sessions/{session.Id}/sets/{session.Sets[0].Id}", Work(seconds, (decimal?)meters, heartRate));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Changing_an_exercises_type_keeps_logged_sets_and_drops_targets_that_no_longer_fit()
+    {
+        var household = await _api.HouseholdAsync();
+        var plan = await PlanAsync(household);
+        var before = await RunAsync(household, plan, reps: 5);
+        var exercise = (await household.GetFromJsonAsync<ExerciseDto>($"/exercises/{plan.ExerciseId}"))!;
+        Assert.Equal(ExerciseKinds.Strength, exercise.Kind);
+
+        var invalid = await household.PutAsJsonAsync($"/exercises/{exercise.Id}", new UpdateExerciseRequest(exercise.Name, null, 90, null, Kind: "yoga"));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        var timed = await Read<ExerciseDto>(await household.PutAsJsonAsync(
+            $"/exercises/{exercise.Id}", new UpdateExerciseRequest(exercise.Name, null, 90, null, Kind: ExerciseKinds.Timed)));
+        Assert.Equal(ExerciseKinds.Timed, timed.Kind);
+
+        // A client that doesn't know about types leaves it alone.
+        var renamed = await Read<ExerciseDto>(await household.PutAsJsonAsync(
+            $"/exercises/{exercise.Id}", new UpdateExerciseRequest("Pause bench", null, 90, null)));
+        Assert.Equal(ExerciseKinds.Timed, renamed.Kind);
+
+        var old = (await household.GetFromJsonAsync<SessionDetailDto>($"/sessions/{before.Id}"))!;
+        Assert.Equal(5, old.Sets[0].Reps);
+        var next = await StartAsync(household, plan);
+        Assert.All(next.Sets, set => Assert.Null(set.TargetReps));
+    }
+
+    [Fact]
+    public async Task Duplicating_a_day_copies_time_and_distance()
+    {
+        var household = await _api.HouseholdAsync();
+        var plan = await TimedPlanAsync(household);
+
+        var copy = await Read<RegimenDetailDto>(await household.PostAsync($"/regimens/{plan.RegimenId}/days/{plan.DayId}/duplicate", null));
+
+        var ride = copy.Days.Single(day => day.Id != plan.DayId).Exercises.Single(item => item.ExerciseId == plan.BikeId);
+        Assert.Equal((1200, 8000m, ExerciseKinds.Cardio), (ride.TargetDurationSeconds, ride.TargetDistanceMeters, ride.ExerciseKind));
+    }
+
+    [Fact]
+    public async Task Distance_unit_is_saved_and_checked()
+    {
+        var household = await _api.HouseholdAsync();
+        var settings = (await household.GetFromJsonAsync<AppSettingsDto>("/settings"))!;
+        Assert.Equal(Distance.Miles, settings.DistanceUnit);
+
+        var saved = await Read<AppSettingsDto>(await household.PutAsJsonAsync("/settings", new UpdateAppSettingsRequest(null, null, null, Distance.Kilometers)));
+        Assert.Equal((Distance.Kilometers, settings.WeightUnit), (saved.DistanceUnit, saved.WeightUnit));
+        var invalid = await household.PutAsJsonAsync("/settings", new UpdateAppSettingsRequest(null, null, null, "furlong"));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    private static UpdateSessionSetRequest Work(int seconds, decimal? meters = null, int? heartRate = null, decimal? rpe = null) =>
+        new(null, null, rpe, null, Completed: true, Skipped: false, null, seconds, meters, heartRate);
+
+    private static async Task LogAsync(HttpClient caller, SessionDetailDto session, SessionSetDto set, UpdateSessionSetRequest request) =>
+        await Read<SessionDetailDto>(await caller.PutAsJsonAsync($"/sessions/{session.Id}/sets/{set.Id}", request));
+
+    private static async Task<TimedPlan> TimedPlanAsync(HttpClient caller)
+    {
+        var muscles = (await caller.GetFromJsonAsync<List<MuscleGroupDto>>("/muscle-groups"))!.ToDictionary(item => item.Slug, item => item.Id);
+        var hang = await Read<ExerciseDto>(await caller.PostAsJsonAsync("/exercises", new CreateExerciseRequest(
+            "Dead hang", null, 90, null, [new ExerciseMuscleInput(muscles["forearms"], "primary", 1m)], ExerciseKinds.Timed)));
+        var bike = await Read<ExerciseDto>(await caller.PostAsJsonAsync("/exercises", new CreateExerciseRequest(
+            "Exercise bike", null, null, null, [new ExerciseMuscleInput(muscles["quads"], "primary", 1m)], ExerciseKinds.Cardio)));
+        var regimen = await Read<RegimenDetailDto>(await caller.PostAsJsonAsync("/regimens", new CreateRegimenRequest("Plan", null)));
+        regimen = await Read<RegimenDetailDto>(await caller.PostAsJsonAsync($"/regimens/{regimen.Id}/days", new CreateRegimenDayRequest("Engine", null)));
+        var day = regimen.Days[0].Id;
+        foreach (var request in new[]
+        {
+            new CreateRegimenExerciseRequest(hang.Id, 1, null, null, null, null, null, null, null, null, TargetDurationSeconds: 45),
+            new CreateRegimenExerciseRequest(bike.Id, 1, null, null, null, null, null, null, null, null, TargetDurationSeconds: 1200, TargetDistanceMeters: 8000m)
+        })
+        {
+            await Read<RegimenDetailDto>(await caller.PostAsJsonAsync($"/regimens/{regimen.Id}/days/{day}/exercises", request));
+        }
+
+        return new TimedPlan(regimen.Id, day, hang.Id, bike.Id);
+    }
+
+    private sealed record TimedPlan(Guid RegimenId, Guid DayId, Guid HangId, Guid BikeId);
+
     private static UpdateSessionSetRequest Log(int reps) => new(reps, 100m, null, null, Completed: true, Skipped: false, null);
 
     private static async Task AssertSeesAsync(HttpClient caller, Guid? sessionId, decimal volume)

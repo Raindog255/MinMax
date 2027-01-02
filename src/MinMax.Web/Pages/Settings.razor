@@ -37,7 +37,16 @@ else
                 </div>
             </div>
             <div class="setting">
-                <div id="cue-label"><strong>When rest ends</strong><span>Works while the workout is open and the screen is on.</span></div>
+                <div id="distance-label"><strong>Distance unit</strong><span>For cardio. Distances you already saved are converted.</span></div>
+                <div class="segmented" role="group" aria-labelledby="distance-label">
+                    @foreach (var unit in new[] { Distance.Miles, Distance.Kilometers })
+                    {
+                        <button type="button" aria-pressed="@Pressed(Preferences.DistanceUnit == unit)" @onclick="() => SaveAsync(Preferences.Current with { DistanceUnit = unit })">@unit</button>
+                    }
+                </div>
+            </div>
+            <div class="setting">
+                <div id="cue-label"><strong>When a timer ends</strong><span>For rest, and when a timed set or cardio reaches its target. Works while the workout is open and the screen is on.</span></div>
                 <div class="setting-controls">
                     <div class="segmented" role="group" aria-labelledby="cue-label">
                         @foreach (var (mode, label) in Cues)
@@ -49,7 +58,7 @@ else
                 </div>
             </div>
             <label class="setting switch">
-                <span class="setting-text"><strong>Go black when the phone lies flat</strong><span>Shows only the rest timer. Pick the phone up or tap to wake it.</span></span>
+                <span class="setting-text"><strong>Go black when the phone lies flat</strong><span>Shows only the running timer. Pick the phone up or tap to wake it.</span></span>
                 <input type="checkbox" checked="@Preferences.Current.FlatBlankModeEnabled" @onchange="args => SaveAsync(Preferences.Current with { FlatBlankModeEnabled = args.Value is true })" />
             </label>
             <p class="save-state" role="status">@_status</p>

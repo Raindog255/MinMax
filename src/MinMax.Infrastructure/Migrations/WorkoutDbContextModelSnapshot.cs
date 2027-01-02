@@ -45,6 +45,11 @@ namespace MinMax.Infrastructure.Migrations
                         },
                         new
                         {
+                            Key = "distance_unit",
+                            Value = "mi"
+                        },
+                        new
+                        {
                             Key = "rest_end_cue",
                             Value = "both"
                         },
@@ -66,6 +71,13 @@ namespace MinMax.Infrastructure.Migrations
 
                     b.Property<int?>("DefaultRestSeconds")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("strength");
 
                     b.Property<string>("MuscleGroup")
                         .HasMaxLength(100)
@@ -468,6 +480,13 @@ namespace MinMax.Infrastructure.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 
+                    b.Property<decimal?>("TargetDistanceMeters")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<int?>("TargetDurationSeconds")
+                        .HasColumnType("integer");
+
                     b.Property<decimal?>("TargetPercent1Rm")
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)");
@@ -554,8 +573,18 @@ namespace MinMax.Infrastructure.Migrations
                     b.Property<bool>("Completed")
                         .HasColumnType("boolean");
 
+                    b.Property<decimal?>("DistanceMeters")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("ExerciseId")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("HeartRate")
+                        .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("LoggedAt")
                         .HasColumnType("timestamp with time zone");
